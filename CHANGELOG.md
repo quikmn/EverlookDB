@@ -1,5 +1,9 @@
 # EverlookDB Collector
 
+## Unreleased
+- Now also records reputation changes, so EverlookDB can show how to gain each reputation: the faction, how much, and what gave it (a quest, a kill, an item you used). For Craftsman's Writs it also notes who takes each writ and where, how many you can hand in a day, and what the writ coin pouches and Sealed Writs hold.
+- Restart the game after this update (it adds a file). Until you do, it keeps recording as before.
+
 ## v0.11.0 (2026-11-28)
 - NPCs you only see from a distance (their nameplate shows, but you never walk up to them) now get a rough spot on the map, so EverlookDB.com can show where they are. A closer sighting always replaces it.
 - A `/reload` is enough after this update.

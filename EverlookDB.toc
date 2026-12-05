@@ -13,6 +13,7 @@ Care.lua
 EverlookDB.lua
 Health.lua
 Beasts.lua
+Reputation.lua
 Sparkles.lua
 Report.lua
 Options.lua
