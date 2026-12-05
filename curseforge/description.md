@@ -19,6 +19,7 @@ Drop chances come from what players looted in WoW Forever, and every upload fill
 - **Vendors and trainers:** what they sell or teach, the price, and whether stock is limited.
 - **Where items came from:** bought from which vendor, given by an NPC or a quest, made by a craft, or what a clam or lockbox held. That fills in where recipes come from.
 - **Quests:** who starts and ends each quest and where, the lowest level it was offered at, its objectives, required items and rewards.
+- **Reputation:** what gave reputation with each faction and how much (a quest, a kill, an item), and for Craftsman's Writs who takes each one, how many fit in a day and what the writ pouches hold.
 
 ## What it never records
 
