@@ -1,6 +1,6 @@
 # EverlookDB Collector
 
-## Unreleased
+## v0.12.0 (2026-12-05)
 - Now also records reputation changes, so EverlookDB can show how to gain each reputation: the faction, how much, and what gave it (a quest, a kill, an item you used). For Craftsman's Writs it also notes who takes each writ and where, how many you can hand in a day, and what the writ coin pouches and Sealed Writs hold.
 - Restart the game after this update (it adds a file). Until you do, it keeps recording as before.
 
