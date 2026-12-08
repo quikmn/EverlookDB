@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.16.0 (2026-12-08)
 - Each addon’s page in the EverlookDB window now has tabs across the top, and a tab shows that part of the addon right there in the window: Auctions’ gold and deals, Crafting’s guide and queue, your Quest log, your pet, your macros and more. No more windows piling up.
 - One window at a time: when one of our windows opens another, the new one takes the same spot, with a “‹ EverlookDB” link at the top to go back. Closing it just closes it.
 - Slimmer: a narrower list on the left and a narrower window on an addon’s page; it only grows when a page needs the room.
