@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.4 (2026-12-08)
 - The window keeps one size on every page, so it no longer gets wider or narrower as you click between Dungeons and your addons. It is a little narrower than Dungeons used to be.
 - Drag the bottom right corner to resize it; it keeps the size you leave it at.
 
