@@ -258,6 +258,29 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	check(m:GetHeight() <= 708, "the window keeps 60 free on a 768 tall screen: " .. tostring(m:GetHeight()))
 	UIParent.__h = oldH
 	M.fitW, M.fitH = nil, nil
+	-- moving is our own: the game never clamps or snaps the window; it follows the mouse and stays on the screen
+	M.ApplySize()
+	check(not m:IsClampedToScreen(), "the game's clamping is off (it snapped the window)")
+	local got
+	local origSet = m.SetPoint
+	m.SetPoint = function(self, p, rel, rp, x, y) got = { p = p, x = x, y = y }; return origSet(self, p, rel, rp, x, y) end
+	m:SetSize(1050, 400)
+	local dl, dt = m:GetLeft(), m:GetTop()   -- the mock's window: 100, 500
+	m:GetScript("OnDragStart")(m)
+	check(m.moving, "a drag starts a move")
+	local cx, cy = GetCursorPosition()
+	M.MoveTo(cx + 50, cy - 40)
+	check(got and got.p == "TOPLEFT" and math.abs(got.x - (dl + 50)) < 1 and math.abs(got.y - (dt - 40)) < 1,
+		"the window follows the mouse by the same amount: " .. tostring(got and got.x) .. "," .. tostring(got and got.y))
+	M.MoveTo(cx + 5000, cy + 5000)
+	check(got.x + m:GetWidth() <= UIParent:GetWidth() + 0.5 and got.y <= UIParent:GetHeight() + 0.5,
+		"pulled off the top right: it stops at the screen's edge")
+	M.MoveTo(cx - 5000, cy - 5000)
+	check(got.x >= -0.5 and got.y - m:GetHeight() >= -0.5, "pulled off the bottom left: it stops at the edge")
+	m.SetPoint = origSet
+	m:GetScript("OnDragStop")(m)
+	check(not m.moving and type(EverlookDBSettings.main.point) == "table",
+		"letting go ends the move and keeps the place")
 	rows()[1]:GetScript("OnClick")(rows()[1])
 	rows()[2]:GetScript("OnClick")(rows()[2])
 	view.rows[1]:GetScript("OnClick")(view.rows[1])

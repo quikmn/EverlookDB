@@ -1,5 +1,8 @@
 # EverlookDB
 
+## Unreleased
+- Moving the /edb window no longer makes it snap to the side or the top: it now simply follows your mouse and stops at the edge of the screen.
+
 ## v0.17.8 (2026-12-08)
 - Esc inside an addon's page in this window now takes that page's own step back first, like closing a picker or clearing a filter, before the window closes.
 

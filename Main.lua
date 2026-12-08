@@ -382,30 +382,62 @@ local function build()
   frame:SetSize(W, H)
   frame:SetFrameStrata("HIGH")
   frame:SetToplevel(true)
-  frame:SetClampedToScreen(true)
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
-  -- moving: one move at a time; it always ends (letting go anywhere, or the window closing), and afterwards the window
-  -- is held by its top left corner, so a page that needs more room grows it to the right and down, never jumps
+  -- moving: our own, not the game's. The window follows the mouse from where you took it and stays on the screen by
+  -- itself; the game's mover (StartMoving with clamping) snapped it to the side or the top whenever it thought the
+  -- window was off the screen. One move at a time; it always ends (letting go anywhere, the button no longer held, or
+  -- the window closing), and afterwards the window is held by its top left corner.
+  frame:SetClampedToScreen(false)
+  local mover = CreateFrame("Frame")
+  mover:Hide()
   local function stopMoving(self)
     if not self.moving then return end
-    self:StopMovingOrSizing()
     self.moving = nil
+    mover:Hide()
     local l, t = self:GetLeft(), self:GetTop()
     if l and t then
       self:ClearAllPoints()
       self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
     end
     if self.fitLater then self.fitLater = nil; applySize() end
+    M.KeepOnScreen()
     local p, _, rp, x, y = self:GetPoint()
     S().point = { p, rp, x, y }
   end
+  M.StopMoving = function() stopMoving(frame) end
+  -- where the window goes for the cursor at (cx, cy): the same offset as when you took it, kept on the screen
+  function M.MoveTo(cx, cy)
+    local d = frame.drag
+    if not d then return end
+    local s = frame:GetEffectiveScale() or 1
+    if s <= 0 then s = 1 end
+    local l = d.l + (cx - d.x) / s
+    local t = d.t + (cy - d.y) / s
+    local sw, sh = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
+    local w, h = frame:GetWidth() or 0, frame:GetHeight() or 0
+    if l + w > sw then l = sw - w end
+    if l < 0 then l = 0 end
+    if t > sh then t = sh end
+    if t - h < 0 then t = h end
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+  end
+  mover:SetScript("OnUpdate", function()
+    if not frame.moving then mover:Hide() return end
+    if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then stopMoving(frame) return end
+    M.MoveTo(GetCursorPosition())
+  end)
   frame:SetScript("OnDragStart", function(self)
-    if self.moving then return end
-    M.KeepOnScreen() -- fully on screen first, so the game has nothing to snap
+    if self.moving or self.sizing then return end
+    M.KeepOnScreen()
+    local l, t = self:GetLeft(), self:GetTop()
+    if not (l and t) then return end
+    local cx, cy = GetCursorPosition()
+    self.drag = { l = l, t = t, x = cx, y = cy }
     self.moving = true
-    self:StartMoving()
+    mover:Show()
   end)
   frame:SetScript("OnDragStop", stopMoving)
   frame:HookScript("OnMouseUp", stopMoving)
