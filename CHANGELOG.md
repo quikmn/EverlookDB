@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.14.1 (2026-12-08)
 - Dungeon quests: click a quest to unfold it: what to do, where it starts and ends, and the whole chain with where you are in it.
 - Quests ready to turn in say who to bring them to, and the Map button takes you there. A Show button opens the quest in your quest log, and quests in your log show your progress.
 - Quests started by an item now say so, and who drops it (The Powers Below: a book from the Twilight cultists in Darkshore).
