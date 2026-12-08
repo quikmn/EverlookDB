@@ -514,6 +514,8 @@ local function List(parent)
     r.onEnter, r.onClick, r.selected, r.header = nil, nil, false, nil
     r.hl:Hide(); r.bar:Hide(); r.icon:Hide(); r.have:Hide()
     if r.pin then r.pin:Hide() end
+    if r.show then r.show:Hide() end
+    if r.detailFont then U.SetFont(r.text, T.font); r.detailFont = nil end
     r.text:ClearAllPoints(); r.sub:ClearAllPoints(); r.right:ClearAllPoints(); r.where:ClearAllPoints()
     r.text:SetText(""); r.sub:SetText(""); r.right:SetText(""); r.where:SetText(""); r.where:Hide()
     r.text:SetTextColor(rgba(T.text))
@@ -657,6 +659,45 @@ local function pinButton(row)
   return row.pin
 end
 
+-- quests unfolded in the list (by quest ID; for this session)
+local expanded = {}
+
+-- The whole quest under its card: what to do, your progress, where it starts and ends, and its chain step by step.
+local function questDetail(L, t, g, to)
+  local q, game = t.q, DQ.ReadGame()
+  local lines = {}
+  local function add(label, text) if text and text ~= "" then lines[#lines + 1] = "|cffe6e8ee" .. label .. "|r  " .. text end end
+  add("What to do", q.goal)
+  local obj = (t.state == "log" or t.state == "ready") and DQ.Objectives(t.id) or {}
+  if #obj > 0 then add("Your progress", table.concat(obj, ", ")) end
+  if g and g[1] ~= "" then add("Starts", g[1] .. (g[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(g[2]), g[3], g[4]) or "")) end
+  if to and to[1] ~= "" then add("Turn in", to[1] .. (to[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(to[2]), to[3], to[4]) or "")) end
+  if q.need then add("You'll need", (q.needHow and q.needHow ~= "") and q.needHow or q.need) end
+  if t.chain and #t.chain > 1 then
+    local steps = {}
+    for k, id in ipairs(t.chain) do
+      local name = DQ.Title(id, ns.DungeonData.quests[id])
+      local mark = game.done(id) and "|cff62cf88done|r" or (k == t.step and "|cffffd200you're here|r") or nil
+      steps[#steps + 1] = ("%d. %s%s"):format(k, name, mark and ("  " .. mark) or "")
+    end
+    add("The chain", "\n" .. table.concat(steps, "\n"))
+  end
+  local text = table.concat(lines, "\n")
+  -- room for the wrapped text: about 75 characters a line in the right pane
+  local n = 0
+  for para in (text .. "\n"):gmatch("(.-)\n") do n = n + math.max(1, math.ceil(#para:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") / 75)) end
+  local r = L:Row(n * 14 + 16)
+  r:EnableMouse(false)
+  r.text:SetPoint("TOPLEFT", 22, -4)
+  r.text:SetPoint("RIGHT", -12, 0)
+  r.text:SetWordWrap(true)
+  r.text:SetJustifyH("LEFT")
+  U.SetFont(r.text, T.fontSmall + 1)
+  r.text:SetText(text)
+  r.text:SetTextColor(rgba(T.muted))
+  r.detailFont = true
+end
+
 local function questRow(L, t, game)
   local q = t.q
   local row = L:Row(QUEST_ROW_H)
@@ -672,9 +713,13 @@ local function questRow(L, t, game)
   row.text:SetText(DQ.Title(t.id, q) .. lvl .. stepText)
   -- where: turn it in, finish it, or who gives it and where they stand
   local g = DQ.Giver(q, game)
+  local to = q.to -- who takes it back: { name, map, x, y }
+  local toText = to and to[1] ~= "" and (" to %s%s"):format(to[1], to[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(to[2]), to[3], to[4]) or "") or ""
   local where
-  if t.state == "ready" then where = "Done: turn it in"
-  elseif t.state == "log" then where = "In your quest log: finish it"
+  if t.state == "ready" then where = "Done: turn it in" .. toText
+  elseif t.state == "log" then
+    local obj = DQ.Objectives(t.id)
+    where = #obj > 0 and table.concat(obj, "  \194\183  ") or "In your quest log: finish it"
   else
     local from = g and g[1] ~= "" and ("from " .. g[1]) or "where it starts isn't known yet"
     local at = g and g[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(g[2]), g[3], g[4]) or ""
@@ -696,18 +741,45 @@ local function questRow(L, t, game)
   row.where:SetPoint("RIGHT", -80, 0)
   row.where:SetText(why)
   row.where:Show()
-  if g and g[2] and (t.state == "get" or t.state == "later") then
+  -- Map: to the giver for a quest to pick up, to whoever takes it back once you have it
+  local spot = (t.state == "get" or t.state == "later") and g and g[2] and g
+    or (t.state == "ready" or t.state == "log") and to and to[2] and to or nil
+  if spot then
     local b = pinButton(row)
-    b.map, b.x, b.y, b.label = g[2], g[3], g[4], (g[1] ~= "" and g[1] or DQ.Title(t.id, q))
+    b.map, b.x, b.y, b.label = spot[2], spot[3], spot[4], (spot[1] ~= "" and spot[1] or DQ.Title(t.id, q))
     b:Show()
+  end
+  -- Show: the quest in your quest log
+  if t.state == "ready" or t.state == "log" then
+    if not row.show then
+      row.show = UI.Button(row, "Show", function(self)
+        if not DQ.ShowInLog(self.id) then ns.app:Print("open your quest log to see it.") end
+      end, 60)
+      row.show:SetHeight(20)
+      UI.Tooltip(row.show, "Show", "Opens your quest log on this quest.")
+    end
+    row.show:ClearAllPoints()
+    if spot then row.show:SetPoint("RIGHT", row.pin, "LEFT", -4, 0) else row.show:SetPoint("BOTTOMRIGHT", -8, 8) end
+    row.show.id = t.id
+    row.show:Show()
+    -- two buttons: the lines make room
+    row.sub:SetPoint("RIGHT", spot and -140 or -80, 0)
+    row.where:SetPoint("RIGHT", spot and -140 or -80, 0)
+  end
+  -- a click unfolds the whole quest under its card
+  row.onClick = function()
+    expanded[t.id] = not expanded[t.id] or nil
+    Loot.Refresh()
   end
   row.onEnter = function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(DQ.Title(t.id, q), 1, 1, 1)
     if q.goal then GameTooltip:AddLine(q.goal, 0.9, 0.91, 0.93, true) end
     if q.needHow then GameTooltip:AddLine(q.needHow, 0.6, 0.62, 0.68, true) end
+    GameTooltip:AddLine(expanded[t.id] and "Click to fold it." or "Click for the whole quest.", 0.55, 0.58, 0.64)
     GameTooltip:Show()
   end
+  if expanded[t.id] then questDetail(L, t, g, to) end
 end
 
 local function refreshQuests(inst)
