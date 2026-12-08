@@ -16,8 +16,11 @@ local M = { pages = {}, order = {} }
 ns.Main = M
 
 local T = app.T or UI.MakeTheme({ 1.0, 0.824, 0.0 })
-local W, H = 1130, 608 -- on Dungeons (its loot is three columns)
-local ADDON_W = 860 -- on an addon's page: narrower; it grows only as much as a window drawn inside it needs
+-- One size for every page, so switching pages never makes the window jump: as wide as the widest page needs (Auctions'
+-- pages: 868 + the left column), tall enough for Crafting's guide. You resize it from the bottom right corner; it
+-- keeps the size you leave it at (never smaller than MIN_W x MIN_H).
+local W, H = 1050, 836
+local MIN_W, MIN_H = 1050, 560
 local HEAD, FOOT = (UI.TITLEBAR_H or 28) + 10, 34 -- under the title bar
 M.NAV_W = 150 -- the left column: Dungeons, your addons, more from us
 local NAV_ROW = 28
@@ -61,16 +64,19 @@ local function refreshFooter()
 end
 M.RefreshFooter = refreshFooter
 
--- The window's size for the page shown: Dungeons at W x H; an addon's page at ADDON_W x H, or what a window drawn
--- inside it needs (M.fitW/fitH from the page view). The top left corner stays where it is.
+-- The window's size: the one you gave it (or W x H, at most the screen's height), the same on every page. Only a window
+-- drawn inside that needs more than that makes it bigger, for as long as it's shown. The top left corner stays put.
 local function applySize()
   if not frame then return end
   -- never re-anchor while you drag it: that made the window jump to the side; it fits when you let go
-  if frame.moving then frame.fitLater = true return end
-  local w, h = W, H
+  if frame.moving or frame.sizing then frame.fitLater = true return end
+  local size = S().size
+  local screenH = (UIParent and UIParent:GetHeight() or 1080) - 40
+  local w = math.max(MIN_W, type(size) == "table" and tonumber(size[1]) or W)
+  local h = math.max(MIN_H, type(size) == "table" and tonumber(size[2]) or math.min(H, screenH))
   if current == "addon" then
-    w = math.max(ADDON_W, M.fitW and (M.fitW + M.NAV_W + 32) or 0)
-    h = math.max(H, M.fitH and (M.fitH + HEAD + FOOT) or 0)
+    if M.fitW then w = math.max(w, M.fitW + M.NAV_W + 32) end
+    if M.fitH then h = math.max(h, M.fitH + HEAD + FOOT) end
   end
   local cw, ch = frame:GetWidth(), frame:GetHeight()
   if cw and ch and math.abs(cw - w) < 1 and math.abs(ch - h) < 1 then return end
@@ -394,6 +400,50 @@ local function build()
   frame.credit = UI.Text(frame, T.fontSmall, T.muted)
   frame.credit:SetPoint("BOTTOMRIGHT", -18, 13)
   frame.credit:SetJustifyH("RIGHT")
+
+  -- resize from the bottom right corner (the same dots as in our other windows); the size is kept for every page
+  frame:SetResizable(true)
+  if frame.SetResizeBounds then frame:SetResizeBounds(MIN_W, MIN_H) elseif frame.SetMinResize then frame:SetMinResize(MIN_W, MIN_H) end
+  local grip = CreateFrame("Button", nil, frame)
+  grip:SetSize(16, 16)
+  grip:SetPoint("BOTTOMRIGHT", -3, 3)
+  grip:SetFrameLevel((frame:GetFrameLevel() or 1) + 60)
+  for i = 0, 2 do
+    for j = 0, i do
+      local d = grip:CreateTexture(nil, "ARTWORK")
+      d:SetColorTexture(T.muted[1], T.muted[2], T.muted[3], 0.5)
+      d:SetSize(2, 2)
+      d:SetPoint("BOTTOMRIGHT", -(2 + j * 4), 2 + (i - j) * 4)
+    end
+  end
+  local function stopSizing()
+    if not frame.sizing then return end
+    frame:StopMovingOrSizing()
+    frame.sizing = nil
+    S().size = { math.floor(frame:GetWidth() + 0.5), math.floor(frame:GetHeight() + 0.5) }
+    local l, t = frame:GetLeft(), frame:GetTop()
+    if l and t then
+      frame:ClearAllPoints()
+      frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+      local p, _, rp, x, y = frame:GetPoint()
+      S().point = { p, rp, x, y }
+    end
+    if frame.fitLater then frame.fitLater = nil; applySize() end
+  end
+  grip:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" or frame.moving then return end
+    frame.sizing = true
+    frame:StartSizing("BOTTOMRIGHT")
+  end)
+  grip:SetScript("OnMouseUp", stopSizing)
+  grip:SetScript("OnHide", stopSizing)
+  grip:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Drag to resize", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  frame.grip = grip
 
   frame:SetScript("OnShow", function() M.RefreshNav(); showPage(current or S().page) end)
   frame:SetScript("OnHide", function() GameTooltip:Hide() end)
