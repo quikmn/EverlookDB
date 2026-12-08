@@ -65,6 +65,8 @@ M.RefreshFooter = refreshFooter
 -- inside it needs (M.fitW/fitH from the page view). The top left corner stays where it is.
 local function applySize()
   if not frame then return end
+  -- never re-anchor while you drag it: that made the window jump to the side; it fits when you let go
+  if frame.moving then frame.fitLater = true return end
   local w, h = W, H
   if current == "addon" then
     w = math.max(ADDON_W, M.fitW and (M.fitW + M.NAV_W + 32) or 0)
@@ -331,12 +333,29 @@ local function build()
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", function(self)
+  -- moving: one move at a time; it always ends (letting go anywhere, or the window closing), and afterwards the window
+  -- is held by its top left corner, so a page that needs more room grows it to the right and down, never jumps
+  local function stopMoving(self)
+    if not self.moving then return end
     self:StopMovingOrSizing()
+    self.moving = nil
+    local l, t = self:GetLeft(), self:GetTop()
+    if l and t then
+      self:ClearAllPoints()
+      self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+    end
+    if self.fitLater then self.fitLater = nil; applySize() end
     local p, _, rp, x, y = self:GetPoint()
     S().point = { p, rp, x, y }
+  end
+  frame:SetScript("OnDragStart", function(self)
+    if self.moving then return end
+    self.moving = true
+    self:StartMoving()
   end)
+  frame:SetScript("OnDragStop", stopMoving)
+  frame:HookScript("OnMouseUp", stopMoving)
+  frame:HookScript("OnHide", stopMoving)
   -- where the dungeon loot window stood before it became this one
   local pt = S().point or (type(EverlookDBSettings) == "table" and type(EverlookDBSettings.loot) == "table" and EverlookDBSettings.loot.point)
   if type(pt) == "table" and pt[1] then frame:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4]) else frame:SetPoint("CENTER") end
