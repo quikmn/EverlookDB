@@ -230,7 +230,7 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	local first = labels()
 	check(first:find("^Dungeons,Auctions%[2d%],Whack,More from us %(%d+%)$") ~= nil, "nav: " .. first)
 	check(rows()[1].active, "Dungeons is lit")
-	eq(m:GetWidth(), 1130, "Dungeons: the wide window (three columns)")
+	eq(m:GetWidth(), 1050, "Dungeons: the one window size (it never jumps between pages)")
 	-- an addon's page: one click
 	rows()[2]:GetScript("OnClick")(rows()[2])
 	eq(M.Current(), "addon", "the addon page")
@@ -238,7 +238,19 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	eq(view.title:GetText(), "Auctions", "its page")
 	eq(view.status:GetText(), "Alliance: 812 prices, 2 days old", "status line")
 	check(rows()[2].active and not rows()[1].active, "its row is lit")
-	eq(m:GetWidth(), 860, "an addon's page: a narrower window")
+	eq(m:GetWidth(), 1050, "an addon's page: the same width as Dungeons")
+	-- the corner grip: the size you leave it at is kept, on every page
+	check(m.grip ~= nil, "a resize grip in the corner")
+	m.grip:GetScript("OnMouseDown")(m.grip, "LeftButton")
+	m:SetSize(1200, 700)
+	m.grip:GetScript("OnMouseUp")(m.grip)
+	rows()[1]:GetScript("OnClick")(rows()[1])
+	eq(m:GetWidth(), 1200, "Dungeons keeps the size you gave it")
+	rows()[2]:GetScript("OnClick")(rows()[2])
+	eq(m:GetWidth(), 1200, "and so does the addon page")
+	EverlookDBSettings.main.size = nil
+	rows()[1]:GetScript("OnClick")(rows()[1])
+	rows()[2]:GetScript("OnClick")(rows()[2])
 	view.rows[1]:GetScript("OnClick")(view.rows[1])
 	eq(opened, "gold", "a row opens the addon's page")
 	-- Whack registered nothing: a page made from its slash
