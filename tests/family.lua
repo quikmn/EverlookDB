@@ -114,6 +114,19 @@ local function click(what, fn, mayJustAct)
 			if home:IsShown() then bad(what .. ": /edb stayed open behind " .. UI.WindowTitle(w) .. " (one window at a time)") end
 		end
 	end
+	-- a mode (moving frames, a test): the shared mode panel is its way out, and Escape ends it
+	if not result then
+		for w in pairs(UI.ShownWindows()) do
+			if not before[w] and w:IsShown() and type(w.def) == "table" and w.End and w.Cancel then
+				result = "mode panel: " .. tostring(w.text and w.text:GetText() or "")
+				local okC, errC = pcall(w.Cancel, w)
+				if not okC then bad(what .. ": the mode panel's Escape: " .. tostring(errC)) end
+				pcall(MOCK.RunTimers)
+				if w:IsShown() then bad(what .. ": Escape didn't end the mode") end
+				break
+			end
+		end
+	end
 	if not result and mayJustAct and home:IsShown() then result = "did its thing, page stays" end
 	if not result then bad(what .. ": nothing visible appeared") end
 	-- never hostage: whatever the click showed has a way back on screen, and it works
