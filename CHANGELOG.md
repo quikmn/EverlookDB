@@ -1,5 +1,11 @@
 # EverlookDB
 
+## Unreleased
+- The EverlookDB window is now home to all our addons. On the left, under Dungeons, “Your addons” lists the ones you have: click one for its page, with one-click shortcuts into it, a status line (like how fresh your auction prices are) and its settings.
+- “More from us” (folded away) lists the ones you don’t have, with a line on what each does and where to get it. Hide any you’re not interested in. One you’ve turned off gets a Turn on button.
+- A key binding for the EverlookDB window: Key Bindings > AddOns > EverlookDB.
+- Restart the game after this update (it adds a file).
+
 ## v0.14.1 (2026-12-08)
 - Dungeon quests: click a quest to unfold it: what to do, where it starts and ends, and the whole chain with where you are in it.
 - Quests ready to turn in say who to bring them to, and the Map button takes you there. A Show button opens the quest in your quest log, and quests in your log show your progress.
