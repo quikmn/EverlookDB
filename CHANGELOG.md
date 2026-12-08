@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.10 (2026-12-08)
 - Windows no longer jump. Dragging or resizing the /edb window now simply follows your mouse: no snapping to an edge, no hopping around afterwards. Every other EverlookDB addon window moves the same way now.
 - If a window ever moves on its own again, type /edb debug moves. It shows what moved it, so we can fix it for good.
 
