@@ -1100,6 +1100,37 @@ end
 
 function Loot.IsShown() return win ~= nil and Main.IsShown() and Main.Current() == "dungeons" end
 
+-- A dungeon by a loose name ("The Deadmines", "deadmines", "sunken"): the same name first, then one that has it.
+local function normName(n) return ((n or ""):lower():gsub("^the ", ""):gsub("[^%w]", "")) end
+function Loot.FindInstance(name)
+  local want = normName(name)
+  if want == "" then return nil end
+  for _, inst in ipairs(D.instances) do if normName(inst.name) == want then return inst end end
+  for _, inst in ipairs(D.instances) do if normName(inst.name):find(want, 1, true) then return inst end end
+  return nil
+end
+
+-- Opens the Dungeons page on dungeon `name` (nil: the one you're in, or the last one), on its Quests when view is
+-- "quests" and it has some. EverlookDB Quests' "Dungeon quests" land here (EverlookUI's UI.OpenHomeDungeon).
+function Loot.OpenDungeon(name, view)
+  Loot.Open()
+  local s = S()
+  local inst = name and Loot.FindInstance(name)
+  if inst then s.instance, s.boss = inst.id, 0 end
+  inst = findInstance(s.instance)
+  if view == "quests" and inst then
+    local qp = Loot.QuestPlan(inst)
+    if qp and qp.total > 0 then s.boss = "quests" end
+  end
+  Loot.Refresh()
+  if win.items then win.items:Top() end
+  return true
+end
+
+if UI.RegisterHome then
+  UI.RegisterHome({ openDungeon = Loot.OpenDungeon, dungeonsShown = Loot.IsShown })
+end
+
 function Loot.Toggle()
   if Loot.IsShown() then Main.Frame():Hide() else Loot.Open() end
 end

@@ -16,9 +16,10 @@ local M = { pages = {}, order = {} }
 ns.Main = M
 
 local T = app.T or UI.MakeTheme({ 1.0, 0.824, 0.0 })
-local W, H = 1150, 620
+local W, H = 1130, 620 -- on Dungeons (its loot is three columns)
+local ADDON_W = 860 -- on an addon's page: narrower; it grows only as much as a window drawn inside it needs
 local HEAD, FOOT = 50, 34
-M.NAV_W = 170 -- the left column: Dungeons, your addons, more from us
+M.NAV_W = 150 -- the left column: Dungeons, your addons, more from us
 local NAV_ROW = 28
 
 local frame, current
@@ -60,12 +61,33 @@ local function refreshFooter()
 end
 M.RefreshFooter = refreshFooter
 
+-- The window's size for the page shown: Dungeons at W x H; an addon's page at ADDON_W x H, or what a window drawn
+-- inside it needs (M.fitW/fitH from the page view). The top left corner stays where it is.
+local function applySize()
+  if not frame then return end
+  local w, h = W, H
+  if current == "addon" then
+    w = math.max(ADDON_W, M.fitW and (M.fitW + M.NAV_W + 32) or 0)
+    h = math.max(H, M.fitH and (M.fitH + HEAD + FOOT) or 0)
+  end
+  local cw, ch = frame:GetWidth(), frame:GetHeight()
+  if cw and ch and math.abs(cw - w) < 1 and math.abs(ch - h) < 1 then return end
+  local l, t = frame:GetLeft(), frame:GetTop()
+  if l and t then
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+  end
+  frame:SetSize(w, h)
+end
+M.ApplySize = applySize
+
 local function showPage(id)
   local p = M.pages[id] or M.pages.dungeons or M.order[1]
   if p and p.id == "addon" and not S().folder then p = M.pages.dungeons or p end
   if not p then return end
   current = p.id
   S().page = p.id
+  applySize()
   if M.PaintNav then M.PaintNav() end
   for _, q in ipairs(M.order) do
     if q.frame then q.frame:SetShown(q == p) end
@@ -168,9 +190,11 @@ function M.PaintNav()
       b.active = on
       b.bg:SetShown(on)
       b.bar:SetShown(on)
-      b.text:SetTextColor(rgba(on and T.text or T.muted))
+      b.text:SetTextColor(rgba(on and T.accent or T.muted))
       b.text:SetAlpha((b.dim and not on) and 0.75 or 1)
-      b.icon:SetVertexColor(rgba(on and T.accent or T.muted))
+      -- each addon's own colour on its icon (a quiet version unless it's the one shown)
+      local c = b.color or T.accent
+      b.icon:SetVertexColor(c[1], c[2], c[3], on and 1 or (b.dim and 0.45 or 0.8))
     end
   end
 end
@@ -181,14 +205,14 @@ function M.RefreshNav()
   if not nav then return end
   local yours, more = M.Lists()
   local y, r, h = 0, 0, 0
-  local function row(key, label, icon, badge, onClick, dim, tip)
+  local function row(key, label, icon, badge, onClick, dim, tip, color)
     r = r + 1
     local b = navRow(nav, r)
     b:ClearAllPoints()
     b:SetPoint("TOPLEFT", 0, -y)
     b:SetPoint("RIGHT", nav, "RIGHT", 0, 0)
     y = y + NAV_ROW + 2
-    b.key, b.onClick, b.dim, b.tip, b.tipTitle = key, onClick, dim, tip, nil
+    b.key, b.onClick, b.dim, b.tip, b.tipTitle, b.color = key, onClick, dim, tip, nil, color
     b.text:SetText(label)
     b.badge:SetText(badge or "")
     if not UI.SetIcon(b.icon, icon or "puzzle") then b.icon:Hide() end
@@ -215,7 +239,7 @@ function M.RefreshNav()
       local page = UI.homePages[it.folder]
       local badge = page and page.badge and UI.HomeValue(page.badge) or nil
       row(it.folder, it.entry.short or it.folder, (page and page.icon) or it.entry.icon, badge and tostring(badge) or nil,
-        function() M.OpenAddon(it.folder) end, false, it.entry.what)
+        function() M.OpenAddon(it.folder) end, false, it.entry.what, UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
     end
   end
   if #more > 0 then
@@ -229,7 +253,8 @@ function M.RefreshNav()
     if open then
       for _, it in ipairs(more) do
         local chip = (it.state == "off" and "off") or (it.state == "broken" and "not started") or nil
-        row(it.folder, it.entry.short or it.folder, it.entry.icon, chip, function() M.OpenAddon(it.folder) end, true, it.entry.what)
+        row(it.folder, it.entry.short or it.folder, it.entry.icon, chip, function() M.OpenAddon(it.folder) end, true, it.entry.what,
+          UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
       end
     end
   end
@@ -267,6 +292,17 @@ M.AddPage("addon", {
   end,
   build = function(body)
     view = UI.HomeView(body, {
+      -- a window drawn in the page needs room: the window grows to fit it (and back when it's gone)
+      fit = function(w, h)
+        M.fitW, M.fitH = w, h
+        applySize()
+      end,
+      -- the tab shown last, per addon
+      store = function()
+        local s = S()
+        if type(s.tabs) ~= "table" then s.tabs = {} end
+        return s.tabs
+      end,
       onHide = function(folder)
         hiddenSet()[folder] = true
         if S().folder == folder then S().folder = nil; M.Open("dungeons") end
@@ -306,6 +342,8 @@ local function build()
   if type(pt) == "table" and pt[1] then frame:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4]) else frame:SetPoint("CENTER") end
   UI.WindowChrome(frame, T)
   UI.RegisterWindow(frame, { title = "EverlookDB", icon = "database", app = app })
+  -- one of our windows: opening another of ours puts it in this one's place, with a back link (EverlookUI 22)
+  if UI.FamilyWindow then UI.FamilyWindow(frame, { backLabel = "EverlookDB", noHost = true }) end
   UI.CloseButton(frame, T)
 
   local icon = frame:CreateTexture(nil, "ARTWORK")
@@ -317,6 +355,16 @@ local function build()
   frame.title:SetText("EverlookDB")
   frame.subtitle = UI.Text(frame, T.fontSmall, T.muted)
   frame.subtitle:SetPoint("LEFT", frame.title, "RIGHT", 12, -1)
+  -- the back link (when another window of ours opened this one) sits after the title; the subtitle moves over
+  frame.eluiBackAt = function(b, shown)
+    frame.subtitle:ClearAllPoints()
+    if shown then
+      b:SetPoint("LEFT", frame.title, "RIGHT", 12, 0)
+      frame.subtitle:SetPoint("LEFT", b, "RIGHT", 12, -1)
+    else
+      frame.subtitle:SetPoint("LEFT", frame.title, "RIGHT", 12, -1)
+    end
+  end
 
   -- the gear: everything else (sharing game data, tooltips, quest item sparkles) is in the settings window
   local gear = CreateFrame("Button", nil, frame)
