@@ -6,3 +6,4 @@ ignore:
   - tests
   - curseforge
   - screenshots
+  - Media/dungeon_art.py
