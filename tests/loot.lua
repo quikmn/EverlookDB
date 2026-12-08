@@ -163,6 +163,45 @@ step("dungeon quests: Deadmines has a Quests entry with a count; its view lists 
 	check(pin, "no Map button")
 	pin:GetScript("OnClick")(pin)
 	check(waypoint and waypoint.map, "the Map button didn't pin")
+	-- a click on a quest card unfolds the whole quest under it; a second click folds it
+	local card
+	for i = 1, w.items.used do
+		local r = w.items.rows[i]
+		if r.right:GetText() == "Pick up" and not card then card = r end
+	end
+	local before = w.items.used
+	card:GetScript("OnClick")(card, "LeftButton")
+	local detail
+	for i = 1, w.items.used do
+		local tx = w.items.rows[i].text:GetText() or ""
+		if tx:find("Starts", 1, true) or tx:find("What to do", 1, true) then detail = tx end
+	end
+	check(w.items.used == before + 1 and detail, "no unfolded quest: " .. tostring(detail))
+	for i = 1, w.items.used do
+		local r = w.items.rows[i]
+		if r.right:GetText() == "Pick up" then r:GetScript("OnClick")(r, "LeftButton") break end
+	end
+	check(w.items.used == before, "it didn't fold again")
+	-- a quest done and in your log: Turn in, to whom, a Map to them and a Show button
+	local QL = C_QuestLog
+	local readyId
+	for _, t in ipairs(todo) do if DD.quests[t.id].to then readyId = t.id break end end
+	stub("C_QuestLog", setmetatable({ IsOnQuest = function(id) return id == readyId end,
+		GetLogIndexForQuestID = function(id) return id == readyId and 1 or nil end,
+		IsComplete = function(id) return id == readyId end, ReadyForTurnIn = function(id) return id == readyId end,
+		GetQuestObjectives = function() return {} end }, { __index = QL }))
+	L.Refresh()
+	local turnIn
+	for i = 1, w.items.used do
+		local r = w.items.rows[i]
+		if r.right:GetText() == "Turn in" then turnIn = r end
+	end
+	check(turnIn, "no Turn in row for quest " .. tostring(readyId))
+	if turnIn then
+		check(turnIn.sub:GetText():find("Done: turn it in to ", 1, true), "turn-in line: " .. tostring(turnIn.sub:GetText()))
+		check(turnIn.show and turnIn.show:IsShown(), "no Show button")
+		check(turnIn.pin and turnIn.pin:IsShown(), "no Map to the turn-in")
+	end
 	-- choosing All loot leaves the quests view
 	EverlookDBSettings.loot.boss = 0
 	L.Refresh()

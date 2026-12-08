@@ -72,7 +72,7 @@ function Q.Plan(d, game)
           if game.inLog(id) then state = game.ready(id) and "ready" or "log"
           elseif (q[2] or 0) > game.level then state = "later"
           else state = "get" end
-          t = { id = id, q = q, state = state, step = step, steps = #chain, finals = {} }
+          t = { id = id, q = q, state = state, step = step, steps = #chain, finals = {}, chain = chain }
           byStep[id] = t
           todo[#todo + 1] = t
         end
@@ -199,6 +199,33 @@ function Q.Pin(map, x, y, label)
   end
   ns.app:Print(("%s%s, %s %.1f %.1f"):format(pinned and "on your map: " or "", label, Q.ZoneName(map), x, y))
   return pinned
+end
+
+-- Opens the game's quest log on a quest you have. Returns true when it could.
+function Q.ShowInLog(id)
+  local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and try(C_QuestLog.GetLogIndexForQuestID, id)
+  if not idx then return false end
+  if QuestMapFrame_OpenToQuestDetails and pcall(QuestMapFrame_OpenToQuestDetails, id) then return true end
+  if QuestLogFrame then
+    if not QuestLogFrame:IsShown() and ShowUIPanel then pcall(ShowUIPanel, QuestLogFrame) end
+    if QuestLog_SetSelection then pcall(QuestLog_SetSelection, idx) end
+    if QuestLog_Update then pcall(QuestLog_Update) end
+    return true
+  end
+  if ToggleQuestLog then pcall(ToggleQuestLog) return true end
+  return false
+end
+
+-- Your progress on a quest in your log: its objectives' lines ("Lean Wolf Flank: 3/10").
+function Q.Objectives(id)
+  local out = {}
+  local list = C_QuestLog and C_QuestLog.GetQuestObjectives and try(C_QuestLog.GetQuestObjectives, id)
+  for _, o in ipairs(type(list) == "table" and list or {}) do
+    if type(o) == "table" and type(o.text) == "string" and o.text ~= "" then
+      out[#out + 1] = (o.finished and "|cff62cf88" or "") .. o.text .. (o.finished and "|r" or "")
+    end
+  end
+  return out
 end
 
 function Q.Title(id, q)

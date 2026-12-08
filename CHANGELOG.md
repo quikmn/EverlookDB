@@ -1,5 +1,11 @@
 # EverlookDB
 
+## Unreleased
+- Dungeon quests: click a quest to unfold it: what to do, where it starts and ends, and the whole chain with where you are in it.
+- Quests ready to turn in say who to bring them to, and the Map button takes you there. A Show button opens the quest in your quest log, and quests in your log show your progress.
+- Quests started by an item now say so, and who drops it (The Powers Below: a book from the Twilight cultists in Darkshore).
+- Quests that aren't in WoW Forever (like The Heart of the Void in Blackfathom Deeps) are gone from the list.
+
 ## v0.14.0 (2026-12-08)
 - `/edb` now opens EverlookDB's own window: dungeons and raids, their loot, and now their quests too.
 - Each dungeon has a Quests entry with how many you can do now. It shows every quest for your side and class: pick up, in your log or ready to turn in, who gives it and where, which step of the chain you're on, and a Map button that puts the spot on your map (and in TomTom). The entrance is one click away too.
