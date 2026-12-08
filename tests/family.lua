@@ -19,6 +19,34 @@ newErrors("loading")
 local M = ns and ns.Main
 if not M then bad("EverlookDB's main window isn't reachable") return problems, seen end
 if type(EverlookDBSettings) ~= "table" then EverlookDBSettings = {} end
+-- opening the page must not click anything by itself (it once unlocked the chat and opened Copy chat): every row's
+-- onClick is counted while the page opens, fresh (nothing remembered); only rows marked page = true may run
+local ran, counting = {}, true
+do
+	local pg = UI.homePages and UI.homePages[folder] -- the registered page itself (HomePageOf hands out copies)
+	local function wrap(rows)
+		if type(rows) ~= "table" then return rows end
+		for _, d in ipairs(rows) do
+			if type(d) == "table" and type(d.onClick) == "function" and not d.familyWrapped and d.page ~= true then
+				local fn, label = d.onClick, d.label
+				d.familyWrapped = true
+				d.onClick = function(...)
+					if counting then ran[#ran + 1] = tostring(UI.HomeValue and UI.HomeValue(label) or label) end
+					return fn(...)
+				end
+			end
+		end
+		return rows
+	end
+	if pg then
+		if type(pg.rows) == "function" then
+			local f = pg.rows
+			pg.rows = function(...) return wrap(f(...)) end
+		else
+			wrap(pg.rows)
+		end
+	end
+end
 M.OpenAddon(folder)
 pcall(MOCK.RunTimers)
 local home = EverlookDBMainWindow
@@ -30,6 +58,8 @@ if not (home and home:IsShown() and view and view:IsVisible()) then
 	return problems, seen
 end
 newErrors("opening the page")
+counting = false
+for _, l in ipairs(ran) do bad("opening the page clicked \"" .. l .. "\" by itself") end
 
 -- what's on screen of ours: the pane's hosted page or window, or a window in front
 local function visibleIn(f)

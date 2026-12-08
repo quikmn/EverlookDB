@@ -1,5 +1,8 @@
 # EverlookDB
 
+## Unreleased
+- Clicking an addon in the left column now only opens its page. It no longer clicks the page's first tab for you, which could unlock your chat or open Copy chat. The tab you used last opens again.
+
 ## v0.17.2 (2026-12-08)
 - Moving the window by its top bar no longer makes it jump to the side or the top of the screen and get stuck there.
 - The text over the addon pictures at the top of each page is easier to read: a darker shade behind it, a shadow and a lighter grey.
