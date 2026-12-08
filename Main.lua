@@ -95,21 +95,11 @@ local function applySize()
   M.KeepOnScreen()
 end
 
--- A window that grew past the bottom or right edge of the screen is moved back up/left right away. The game keeps it
--- on the screen anyway as soon as you drag it, which made it jump up at the first pull.
+-- A window that grew past the bottom or right edge of the screen is moved back up/left right away (the top and left
+-- edge win), not at the first pull of a drag.
 function M.KeepOnScreen()
   if not frame or frame.moving or frame.sizing then return end
-  local l, t, w, h = frame:GetLeft(), frame:GetTop(), frame:GetWidth(), frame:GetHeight()
-  if not (l and t and w and h) then return end
-  local sw, sh = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
-  local nl, nt = l, t
-  if nt - h < 0 then nt = h end
-  if nt > sh then nt = sh end
-  if nl + w > sw then nl = sw - w end
-  if nl < 0 then nl = 0 end
-  if math.abs(nl - l) < 0.5 and math.abs(nt - t) < 0.5 then return end
-  frame:ClearAllPoints()
-  frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", nl, nt)
+  if not UI.KeepOnScreen(frame) then return end
   local p, _, rp, x, y = frame:GetPoint()
   S().point = { p, rp, x, y }
 end
@@ -385,66 +375,36 @@ local function build()
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
-  -- moving: our own, not the game's. The window follows the mouse from where you took it and stays on the screen by
-  -- itself; the game's mover (StartMoving with clamping) snapped it to the side or the top whenever it thought the
-  -- window was off the screen. One move at a time; it always ends (letting go anywhere, the button no longer held, or
-  -- the window closing), and afterwards the window is held by its top left corner.
-  frame:SetClampedToScreen(false)
-  local mover = CreateFrame("Frame")
-  mover:Hide()
-  local function stopMoving(self)
-    if not self.moving then return end
-    self.moving = nil
-    mover:Hide()
-    local l, t = self:GetLeft(), self:GetTop()
-    if l and t then
-      self:ClearAllPoints()
-      self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
-    end
-    if self.fitLater then self.fitLater = nil; applySize() end
-    M.KeepOnScreen()
-    local p, _, rp, x, y = self:GetPoint()
+  -- moving: our own, not the game's (EverlookUI 30, the same mover as every window of ours). The window follows the
+  -- mouse from where you took it and stays on the screen by itself; nothing else can place it while it moves, and
+  -- afterwards it is held by its top left corner. One move at a time; it always ends (letting go anywhere, the button
+  -- no longer held, or the window closing).
+  local function savePlace()
+    local p, _, rp, x, y = frame:GetPoint()
     S().point = { p, rp, x, y }
   end
-  M.StopMoving = function() stopMoving(frame) end
+  UI.Movable(frame, {
+    name = "EverlookDB (/edb)",
+    context = function() return "page " .. tostring(current) .. (frame.fitLater and ", a fit was waiting" or "") end,
+    onStart = function(self) self.moving = true end,
+    onMoved = function(self)
+      self.moving = nil
+      if self.fitLater then self.fitLater = nil; applySize() end
+      M.KeepOnScreen()
+      savePlace()
+    end,
+  })
+  M.StopMoving = function() UI.StopMove(frame) end
   -- where the window goes for the cursor at (cx, cy): the same offset as when you took it, kept on the screen
-  function M.MoveTo(cx, cy)
-    local d = frame.drag
-    if not d then return end
-    local s = frame:GetEffectiveScale() or 1
-    if s <= 0 then s = 1 end
-    local l = d.l + (cx - d.x) / s
-    local t = d.t + (cy - d.y) / s
-    local sw, sh = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
-    local w, h = frame:GetWidth() or 0, frame:GetHeight() or 0
-    if l + w > sw then l = sw - w end
-    if l < 0 then l = 0 end
-    if t > sh then t = sh end
-    if t - h < 0 then t = h end
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
-  end
-  mover:SetScript("OnUpdate", function()
-    if not frame.moving then mover:Hide() return end
-    if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then stopMoving(frame) return end
-    M.MoveTo(GetCursorPosition())
-  end)
-  frame:SetScript("OnDragStart", function(self)
-    if self.moving or self.sizing then return end
-    M.KeepOnScreen()
-    local l, t = self:GetLeft(), self:GetTop()
-    if not (l and t) then return end
-    local cx, cy = GetCursorPosition()
-    self.drag = { l = l, t = t, x = cx, y = cy }
-    self.moving = true
-    mover:Show()
-  end)
-  frame:SetScript("OnDragStop", stopMoving)
-  frame:HookScript("OnMouseUp", stopMoving)
-  frame:HookScript("OnHide", stopMoving)
+  M.MoveTo = UI.MoveTo
   -- where the dungeon loot window stood before it became this one
   local pt = S().point or (type(EverlookDBSettings) == "table" and type(EverlookDBSettings.loot) == "table" and EverlookDBSettings.loot.point)
-  if type(pt) == "table" and pt[1] then frame:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4]) else frame:SetPoint("CENTER") end
+  if type(pt) == "table" and pt[1] then
+    frame:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+    UI.HoldTopLeft(frame) -- a place an older version saved by another corner: by its top left from now on
+  else
+    frame:SetPoint("CENTER")
+  end
   UI.WindowChrome(frame, T)
   UI.RegisterWindow(frame, { title = "EverlookDB", icon = "database", app = app })
   -- one of our windows: opening another of ours puts it in this one's place, with a back link (EverlookUI 22)
@@ -499,28 +459,22 @@ local function build()
       d:SetPoint("BOTTOMRIGHT", -(2 + j * 4), 2 + (i - j) * 4)
     end
   end
-  local function stopSizing()
-    if not frame.sizing then return end
-    frame:StopMovingOrSizing()
-    frame.sizing = nil
-    S().size = { math.floor(frame:GetWidth() + 0.5), math.floor(frame:GetHeight() + 0.5) }
-    local l, t = frame:GetLeft(), frame:GetTop()
-    if l and t then
-      frame:ClearAllPoints()
-      frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
-      local p, _, rp, x, y = frame:GetPoint()
-      S().point = { p, rp, x, y }
-    end
-    if frame.fitLater then frame.fitLater = nil; applySize() end
-    M.KeepOnScreen()
-  end
-  grip:SetScript("OnMouseDown", function(_, button)
-    if button ~= "LeftButton" or frame.moving then return end
-    frame.sizing = true
-    frame:StartSizing("BOTTOMRIGHT")
-  end)
-  grip:SetScript("OnMouseUp", stopSizing)
-  grip:SetScript("OnHide", stopSizing)
+  -- resizing is our own too: the corner follows the mouse, the top left stays where it is
+  UI.Sizable(frame, grip, {
+    bounds = function()
+      local uh = (UIParent and UIParent:GetHeight() or 1080) - 60
+      local uw = (UIParent and UIParent:GetWidth() or 1920) - 60
+      return math.min(MIN_W, uw), math.min(MIN_H, uh), uw, uh
+    end,
+    onStart = function(self) self.sizing = true end,
+    onSized = function(self)
+      self.sizing = nil
+      S().size = { math.floor(self:GetWidth() + 0.5), math.floor(self:GetHeight() + 0.5) }
+      if self.fitLater then self.fitLater = nil; applySize() end
+      M.KeepOnScreen()
+      savePlace()
+    end,
+  })
   grip:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Drag to resize", 1, 1, 1)
