@@ -96,22 +96,22 @@ end)
 
 step("pause, resume and status from chat", function()
 	SlashCmdList.EVERLOOKDB("resume")
-	check(not ns.IsPaused() and EverlookDBSettings.paused == false and last():find("recording", 1, true), "resume")
+	check(not ns.IsPaused() and EverlookDBSettings.paused == false and last():find("sharing game data: on", 1, true), "resume")
 	SlashCmdList.EVERLOOKDB("pause")
 	check(ns.IsPaused() and EverlookDBSettings.paused == true and EverlookDBData.paused == nil, "pause")
 	SlashCmdList.EVERLOOKDB("resume")
 	MOCK.log = {}
 	SlashCmdList.EVERLOOKDB("status")
-	check(MOCK.log[1]:find("v0.1.0-test", 1, true) and MOCK.log[1]:find("Recording:", 1, true), "status header: " .. tostring(MOCK.log[1]))
+	check(MOCK.log[1]:find("v0.1.0-test", 1, true) and MOCK.log[1]:find("Sharing game data:", 1, true), "status header: " .. tostring(MOCK.log[1]))
 	check(MOCK.log[2]:find("1 NPCs, 1 loot sources %(3 looted%)") and MOCK.log[#MOCK.log]:find("SavedVariables", 1, true), "status: " .. table.concat(MOCK.log, " / "))
 end)
 
 step("chat commands follow the shared pattern: on/off, get/set, aliases, suggestions", function()
 	check(SLASH_EVERLOOKDB1 == "/edb" and SLASH_EVERLOOKDB2 == "/everlookdb", "slash words")
 	SlashCmdList.EVERLOOKDB("off")
-	check(ns.IsPaused() and last():find("Recording: off", 1, true), "off: " .. last())
+	check(ns.IsPaused() and last():find("Sharing game data: off", 1, true), "off: " .. last())
 	SlashCmdList.EVERLOOKDB("on")
-	check(not ns.IsPaused() and last():find("Recording: on", 1, true), "on: " .. last())
+	check(not ns.IsPaused() and last():find("Sharing game data: on", 1, true), "on: " .. last())
 	SlashCmdList.EVERLOOKDB("toggle")
 	check(ns.IsPaused(), "toggle")
 	SlashCmdList.EVERLOOKDB("resume")
@@ -162,24 +162,76 @@ step("feedback opens our own link window, not a Blizzard popup", function()
 	check(next(StaticPopupDialogs) == nil, "StaticPopupDialogs used")
 end)
 
-step("window: bare /edb toggles it; every section builds; pause button; Escape closes", function()
+step("bare /edb opens the main EverlookDB window (dungeons); the gear and the sharing line open the settings", function()
+	if EverlookDBOptionsWindow then EverlookDBOptionsWindow:Hide() end
 	SlashCmdList.EVERLOOKDB("")
+	local m = EverlookDBMainWindow
+	check(m and m:IsShown() and ns.Main.Current() == "dungeons", "bare /edb didn't open the main window")
+	check(m.title:GetText() == "EverlookDB", "title: " .. tostring(m.title:GetText()))
+	check(not (EverlookDBOptionsWindow and EverlookDBOptionsWindow:IsShown()), "bare /edb opened the settings window")
+	check(m.sharing.text:GetText():find("Sharing game data with EverlookDB: on", 1, true), "sharing line: " .. tostring(m.sharing.text:GetText()))
+	m.gear:GetScript("OnClick")(m.gear)
 	local f = EverlookDBOptionsWindow
-	check(f and f:IsShown() and f.navButtons and f.navButtons.privacy, "window with sidebar")
+	check(f and f:IsShown() and f.navButtons and f.navButtons.privacy, "the gear didn't open the settings")
+	f:Hide()
+	m.sharing:GetScript("OnClick")(m.sharing)
+	check(f:IsShown(), "the sharing line didn't open the settings")
+	f:Hide()
+	SlashCmdList.EVERLOOKDB("")
+	check(not m:IsShown(), "bare /edb doesn't close it again")
+	SlashCmdList.EVERLOOKDB("settings")
+	check(f:IsShown() and not m:IsShown(), "/edb settings")
+	f:Hide()
+end)
+
+step("settings window: every section builds; the sharing switch; Escape closes", function()
+	ns.app:Open()
+	local f = EverlookDBOptionsWindow
 	for _, id in ipairs({ "status", "records", "privacy", "options", "status" }) do ns.app:Open(id) end
-	local row
-	for _, w in ipairs(ns.app.sections.status.stack.widgets) do if w.buttons and w.buttons[1]:GetText() == "Pause" then row = w end end
-	check(row, "pause button")
-	row.buttons[1]:GetScript("OnClick")(row.buttons[1])
-	check(ns.IsPaused() and row.buttons[1]:GetText() == "Resume", "pause button didn't pause / relabel")
-	row.buttons[1]:GetScript("OnClick")(row.buttons[1])
-	check(not ns.IsPaused(), "resume button")
+	check(not ns.app.sections.loot, "the old Dungeon loot section is still there")
+	SlashCmdList.EVERLOOKDB("set sharing off")
+	check(ns.IsPaused() and last():find("Share game data with EverlookDB: off", 1, true), "switch off: " .. last())
+	SlashCmdList.EVERLOOKDB("set sharing on")
+	check(not ns.IsPaused(), "switch on")
 	f:GetScript("OnKeyDown")(f, "ESCAPE")
 	check(not f:IsShown(), "escape")
-	SlashCmdList.EVERLOOKDB("")
-	check(f:IsShown(), "reopen")
-	SlashCmdList.EVERLOOKDB("")
-	check(not f:IsShown(), "toggle")
+end)
+
+step("player-facing text never says record, pause, resume or stream", function()
+	local words = { "record", "paus", "resum", "stream" }
+	local function clean(where, t)
+		if type(t) ~= "string" then return end
+		local l = t:lower()
+		for _, w in ipairs(words) do check(not l:find(w, 1, true), where .. " says '" .. w .. "': " .. t) end
+	end
+	MOCK.log = {}
+	SlashCmdList.EVERLOOKDB("help")
+	SlashCmdList.EVERLOOKDB("status")
+	SlashCmdList.EVERLOOKDB("off")
+	SlashCmdList.EVERLOOKDB("on")
+	SlashCmdList.EVERLOOKDB("pause")
+	SlashCmdList.EVERLOOKDB("resume")
+	check(not ns.IsPaused(), "the hidden pause/resume aliases don't work")
+	for _, l in ipairs(MOCK.log) do clean("chat", l) end
+	for _, l in ipairs(ns.Problems()) do clean("status", l) end
+	-- every text on every settings page, and the main window's header and footer
+	for _, id in ipairs({ "status", "records", "privacy", "options" }) do
+		ns.app:Open(id)
+		for _, w in ipairs(ns.app.sections[id].stack.widgets) do
+			for _, k in ipairs({ "text", "label", "title", "desc", "value" }) do
+				local fs = w[k]
+				if type(fs) == "table" and fs.GetText then clean("settings " .. id, fs:GetText()) end
+			end
+			if w.buttons then for _, b in ipairs(w.buttons) do clean("button", b:GetText()) end end
+		end
+	end
+	EverlookDBOptionsWindow:Hide()
+	ns.Main.Open()
+	local m = EverlookDBMainWindow
+	for _, fs in ipairs({ m.title, m.subtitle, m.sharing.text, m.credit }) do clean("main window", fs:GetText()) end
+	m:Hide()
+	local toc = assert(io.open(ROOT .. "/" .. ADDON .. ".toc")):read("*a")
+	for line in toc:gmatch("[^\r\n]+") do if line:find("^## Title") or line:find("^## Notes") then clean("toc", line) end end
 end)
 
 step("status page: Lately shows whole place lines (wrapped notes, never cut off in a value column)", function()

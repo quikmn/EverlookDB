@@ -96,11 +96,80 @@ step("/edb loot opens the browser on a dungeon, its bosses and drops; search and
 	w.search:GetScript("OnTextChanged")(w.search)
 	check(w.itemsTitle:GetText():find("barb", 1, true), "search title: " .. tostring(w.itemsTitle:GetText()))
 	SlashCmdList.EVERLOOKDB("loot")
-	check(not w:IsShown(), "/edb loot doesn't close it again")
+	check(not L.IsShown() and not EverlookDBMainWindow:IsShown(), "/edb loot doesn't close it again")
 	SlashCmdList.EVERLOOKDB("loot vancleef")
-	check(w:IsShown() and w.search:GetText() == "vancleef", "/edb loot <words> doesn't search")
+	check(L.IsShown() and w.search:GetText() == "vancleef", "/edb loot <words> doesn't search")
 	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
-	w:Hide()
+	EverlookDBMainWindow:Hide()
+end)
+
+step("dungeon quests: Deadmines has a Quests entry with a count; its view lists each quest's state, giver and a Map button", function()
+	local DQ, DD = ns.DungeonQuests, ns.DungeonData
+	check(DQ and DD and #DD.dungeons >= 30, "Dungeons.lua or DungeonQuests.lua not loaded")
+	local dm
+	for _, inst in ipairs(D.instances) do if inst.name == "Deadmines" then dm = inst end end
+	local d = DQ.ForInstance(dm.name)
+	check(d and #d.chains >= 3, "no quest dungeon for Deadmines")
+	-- a fresh level 20 Alliance warrior: nothing done; Horde-only chains are left out
+	local fresh = { side = 1, class = "WARRIOR", level = 20, done = function() return false end, inLog = function() return false end, ready = function() return false end }
+	local todo, done, total = DQ.Plan(d, fresh)
+	check(total >= 3 and done == 0 and #todo >= 3, ("plan: %d todo, %d of %d"):format(#todo, done, total))
+	for _, t in ipairs(todo) do
+		check(t.state == "get" or t.state == "later", "a fresh character's state: " .. t.state)
+		local q = DD.quests[t.id]
+		check(q and (q[3] == 0 or q[3] == 1), "a Horde quest for an Alliance character: " .. t.id)
+		check(t.step >= 1 and t.step <= t.steps, "step out of range")
+	end
+	check(DQ.Open(todo) >= 1, "nothing to pick up at 20")
+	-- the first step in the log and finished: Turn in, first
+	local first = todo[1].id
+	local inLog = { side = 1, class = "WARRIOR", level = 20, done = fresh.done, inLog = function(id) return id == first end, ready = function(id) return id == first end }
+	local t2 = DQ.Plan(d, inLog)
+	check(t2[1].id == first and t2[1].state == "ready", "a quest ready to turn in isn't first")
+	-- every chain done: nothing to do
+	local all = { side = 1, class = "WARRIOR", level = 60, done = function() return true end, inLog = fresh.inLog, ready = fresh.ready }
+	local t3, d3, n3 = DQ.Plan(d, all)
+	check(#t3 == 0 and d3 == n3, "all done")
+
+	-- in the window: the middle column has Quests with a count; choosing it fills the right pane
+	stub("UnitLevel", function() return 20 end)
+	stub("UnitFactionGroup", function() return "Alliance" end)
+	local waypoint
+	stub("C_Map", setmetatable({ SetUserWaypoint = function(p) waypoint = p end, CanSetUserWaypointOnMap = function() return true end,
+		GetMapInfo = function(id) return { name = "Westfall", mapType = 3 } end }, { __index = C_Map }))
+	stub("UiMapPoint", { CreateFromCoordinates = function(map, x, y) return { map = map, x = x, y = y } end })
+	EverlookDBSettings.loot.instance, EverlookDBSettings.loot.boss = dm.id, 0
+	L.Open()
+	local w = EverlookDBLootWindow
+	local qrow
+	for i = 1, w.bosses.used do
+		local r = w.bosses.rows[i]
+		if r.text:GetText() == "Quests" then qrow = r end
+	end
+	check(qrow and tonumber(qrow.right:GetText()) and tonumber(qrow.right:GetText()) >= 1, "no Quests entry with a count: " .. tostring(qrow and qrow.right:GetText()))
+	qrow:GetScript("OnClick")(qrow, "LeftButton")
+	check(EverlookDBSettings.loot.boss == "quests", "Quests not chosen: " .. tostring(EverlookDBSettings.loot.boss))
+	check(w.itemsTitle:GetText() == "Deadmines: quests", "title: " .. tostring(w.itemsTitle:GetText()))
+	check(w.itemsSub:GetText():find("^0 of %d+ done"), "sub: " .. tostring(w.itemsSub:GetText()))
+	local states, pin, giverLine = {}, nil, nil
+	for i = 1, w.items.used do
+		local r = w.items.rows[i]
+		if r.right:GetText() ~= "" then states[r.right:GetText()] = true end
+		if (r.sub:GetText() or ""):find("^from ") then giverLine = r.sub:GetText() end
+		if r.pin and r.pin:IsShown() and not pin then pin = r.pin end
+	end
+	check(states["Pick up"], "no Pick up state")
+	check(giverLine and giverLine:find(", Westfall %d"), "no giver and where: " .. tostring(giverLine))
+	check(pin, "no Map button")
+	pin:GetScript("OnClick")(pin)
+	check(waypoint and waypoint.map, "the Map button didn't pin")
+	-- choosing All loot leaves the quests view
+	EverlookDBSettings.loot.boss = 0
+	L.Refresh()
+	check(w.itemsTitle:GetText() ~= "Deadmines: quests", "still on quests")
+	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
+	unstubAll()
+	EverlookDBMainWindow:Hide()
 end)
 
 step("loot clicks: shift links the game's own link in chat, ctrl tries it on", function()

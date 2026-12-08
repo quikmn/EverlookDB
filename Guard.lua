@@ -66,8 +66,8 @@ local function say(kind)
   local s = EverlookDBSettings
   if type(s) == "table" and s.problemMessage == false then return end
   said = true
-  local line = "|cffffd200EverlookDB Collector|r: something went wrong while recording (" .. kind
-    .. "). It keeps recording. |cffffd200/edb status|r says more."
+  local line = "|cffffd200EverlookDB|r: something went wrong while noting game data (" .. kind
+    .. "). It keeps going. The Sharing page in |cffffd200/edb settings|r says more."
   if C_Timer and C_Timer.After then C_Timer.After(1, function() print(line) end) else print(line) end
 end
 

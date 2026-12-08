@@ -137,19 +137,19 @@ function ns.Problems()
   local db = ns.Data()
   if not db then return { "The data isn't loaded yet." } end
   local h = type(db.health) == "table" and db.health or {}
-  if ns.IsPaused() then out[#out + 1] = "Recording is paused. /edb on records again." end
+  if ns.IsPaused() then out[#out + 1] = "Sharing game data is off. Turn it on in the settings (/edb settings)." end
   if ns.NewerData then out[#out + 1] = "This data file was written by a newer version of the addon. Update the addon." end
   if type(h.missing) == "table" and #h.missing > 0 then
-    out[#out + 1] = "The game doesn't offer " .. table.concat(h.missing, ", ") .. ": some things can't be recorded."
+    out[#out + 1] = "The game doesn't offer " .. table.concat(h.missing, ", ") .. ": some things can't be noted."
   end
-  if h.item == "none" then out[#out + 1] = "The game gives no item info: loot can't be recorded." end
+  if h.item == "none" then out[#out + 1] = "The game gives no item info: loot can't be noted." end
   if ns.GuidTrust and not ns.GuidTrust.stable then
     out[#out + 1] = "The game gives changing creature IDs: counting carefully, by place and time."
   end
   local s = Guard.session
   if s.errors > 0 then
-    out[#out + 1] = plural(s.errors, "error", "errors") .. " while recording since you logged in ("
-      .. table.concat(sortedCounts(s.kinds, 4), ", ") .. "). The rest was recorded. /edb errors lists them."
+    out[#out + 1] = plural(s.errors, "error", "errors") .. " since you logged in ("
+      .. table.concat(sortedCounts(s.kinds, 4), ", ") .. "). The rest was noted. /edb errors lists them."
   end
   local notes = type(h.notes) == "table" and h.notes or {}
   local size = fileSize(db)
@@ -165,10 +165,10 @@ function ns.ReportLines()
   local out = {}
   local recent = ns.RecentLines()
   if #recent > 0 then
-    out[#out + 1] = "Recorded lately:"
+    out[#out + 1] = "Added lately:"
     for _, l in ipairs(recent) do out[#out + 1] = "  " .. l end
   else
-    out[#out + 1] = "Nothing recorded since you logged in yet."
+    out[#out + 1] = "Nothing new since you logged in yet."
   end
   local cover = ns.CoverageLine()
   if cover then out[#out + 1] = cover end
