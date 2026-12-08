@@ -4,7 +4,7 @@
 -- turned off). The right side shows the chosen page.
 --   M.AddPage(id, { title, subtitle, icon, build = fn(body) -> page frame, show = fn(), footer = text })
 --   M.Open(id) / M.OpenAddon(folder) / M.Toggle() / M.IsShown()
--- The header has the title, a gear (the settings window) and close; the footer says whether game data is being
+-- The title bar has the name and the page's line, a gear (the settings window) and close; the footer says whether game data is being
 -- shared with EverlookDB (a click opens its page in the settings).
 local ADDON, ns = ...
 local UI = LibStub("EverlookUI-1")
@@ -16,9 +16,9 @@ local M = { pages = {}, order = {} }
 ns.Main = M
 
 local T = app.T or UI.MakeTheme({ 1.0, 0.824, 0.0 })
-local W, H = 1130, 620 -- on Dungeons (its loot is three columns)
+local W, H = 1130, 608 -- on Dungeons (its loot is three columns)
 local ADDON_W = 860 -- on an addon's page: narrower; it grows only as much as a window drawn inside it needs
-local HEAD, FOOT = 50, 34
+local HEAD, FOOT = (UI.TITLEBAR_H or 28) + 10, 34 -- under the title bar
 M.NAV_W = 150 -- the left column: Dungeons, your addons, more from us
 local NAV_ROW = 28
 
@@ -97,7 +97,7 @@ local function showPage(id)
     p.frame:SetAllPoints(frame.body)
   end
   p.frame:Show()
-  frame.subtitle:SetText((type(p.subtitle) == "function" and p.subtitle()) or (type(p.subtitle) == "string" and p.subtitle) or "")
+  frame.titleBar:SetSub((type(p.subtitle) == "function" and p.subtitle()) or (type(p.subtitle) == "string" and p.subtitle) or "")
   refreshFooter()
   if p.show then p.show() end
 end
@@ -344,46 +344,10 @@ local function build()
   UI.RegisterWindow(frame, { title = "EverlookDB", icon = "database", app = app })
   -- one of our windows: opening another of ours puts it in this one's place, with a back link (EverlookUI 22)
   if UI.FamilyWindow then UI.FamilyWindow(frame, { backLabel = "EverlookDB", noHost = true }) end
-  UI.CloseButton(frame, T)
-
-  local icon = frame:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(16, 16)
-  icon:SetPoint("TOPLEFT", 18, -18)
-  if UI.SetIcon(icon, "database") then icon:SetVertexColor(rgba(T.accent)) end
-  frame.title = UI.Text(frame, T.fontTitle, T.text)
-  frame.title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-  frame.title:SetText("EverlookDB")
-  frame.subtitle = UI.Text(frame, T.fontSmall, T.muted)
-  frame.subtitle:SetPoint("LEFT", frame.title, "RIGHT", 12, -1)
-  -- the back link (when another window of ours opened this one) sits after the title; the subtitle moves over
-  frame.eluiBackAt = function(b, shown)
-    frame.subtitle:ClearAllPoints()
-    if shown then
-      b:SetPoint("LEFT", frame.title, "RIGHT", 12, 0)
-      frame.subtitle:SetPoint("LEFT", b, "RIGHT", 12, -1)
-    else
-      frame.subtitle:SetPoint("LEFT", frame.title, "RIGHT", 12, -1)
-    end
-  end
-
-  -- the gear: everything else (sharing game data, tooltips, quest item sparkles) is in the settings window
-  local gear = CreateFrame("Button", nil, frame)
-  gear:SetSize(24, 24)
-  gear:SetPoint("TOPRIGHT", -40, -12)
-  gear.icon = gear:CreateTexture(nil, "ARTWORK")
-  gear.icon:SetSize(14, 14)
-  gear.icon:SetPoint("CENTER")
-  if UI.SetIcon(gear.icon, "gear") then gear.icon:SetVertexColor(rgba(T.muted)) end
-  gear:SetScript("OnClick", function() app:Open() end)
-  gear:SetScript("OnEnter", function(self)
-    self.icon:SetVertexColor(rgba(T.text))
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-    GameTooltip:AddLine("Settings", 1, 1, 1)
-    GameTooltip:AddLine("Sharing game data, tooltips and more.", 0.6, 0.62, 0.68, true)
-    GameTooltip:Show()
-  end)
-  gear:SetScript("OnLeave", function(self) self.icon:SetVertexColor(rgba(T.muted)); GameTooltip:Hide() end)
-  frame.gear = gear
+  -- the title bar (the same in every window of ours): EverlookDB and the page's line, the gear (settings) and close
+  local bar = UI.TitleBar(frame, { title = "EverlookDB", icon = "database", onGear = function() app:Open() end,
+    gearTip = "Settings", gearDesc = "Sharing game data, tooltips and more." })
+  frame.title, frame.subtitle, frame.gear = bar.title, bar.sub, bar.gear
 
   M.BuildNav(frame)
 
