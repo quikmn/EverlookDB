@@ -249,6 +249,15 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	rows()[2]:GetScript("OnClick")(rows()[2])
 	eq(m:GetWidth(), 1200, "and so does the addon page")
 	EverlookDBSettings.main.size = nil
+	-- a short screen (a 1080p game window without a UI scale is 768 tall): the window always leaves room to move it,
+	-- even when a page asks for more height than that
+	local oldH = UIParent.__h
+	UIParent.__h = 768
+	M.fitW, M.fitH = 700, 900
+	M.ApplySize()
+	check(m:GetHeight() <= 708, "the window keeps 60 free on a 768 tall screen: " .. tostring(m:GetHeight()))
+	UIParent.__h = oldH
+	M.fitW, M.fitH = nil, nil
 	rows()[1]:GetScript("OnClick")(rows()[1])
 	rows()[2]:GetScript("OnClick")(rows()[2])
 	view.rows[1]:GetScript("OnClick")(view.rows[1])
