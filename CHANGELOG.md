@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.8 (2026-12-08)
 - Esc inside an addon's page in this window now takes that page's own step back first, like closing a picker or clearing a filter, before the window closes.
 
 ## v0.17.7 (2026-12-08)
