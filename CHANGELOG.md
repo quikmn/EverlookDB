@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.14.0 (2026-12-08)
 - `/edb` now opens EverlookDB's own window: dungeons and raids, their loot, and now their quests too.
 - Each dungeon has a Quests entry with how many you can do now. It shows every quest for your side and class: pick up, in your log or ready to turn in, who gives it and where, which step of the chain you're on, and a Map button that puts the spot on your map (and in TomTom). The entrance is one click away too.
 - Sharing game data with EverlookDB is now a quiet line at the bottom of the window. Click it, or the gear, for the settings: turn sharing on or off, see what you've added so far, and save.
