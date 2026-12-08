@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.3 (2026-12-08)
 - Clicking an addon in the left column now only opens its page. It no longer clicks the page's first tab for you, which could unlock your chat or open Copy chat. The tab you used last opens again.
 
 ## v0.17.2 (2026-12-08)
