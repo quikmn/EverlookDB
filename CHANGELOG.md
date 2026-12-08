@@ -1,5 +1,9 @@
 # EverlookDB
 
+## Unreleased
+- Moving the window by its top bar no longer makes it jump to the side or the top of the screen and get stuck there.
+- The text over the addon pictures at the top of each page is easier to read: a darker shade behind it, a shadow and a lighter grey.
+
 ## v0.17.1 (2026-12-08)
 - Dungeons has a picture across the top: a party walking into a torch-lit dungeon at night. Your addons’ pages in this window show their own picture behind the title.
 
