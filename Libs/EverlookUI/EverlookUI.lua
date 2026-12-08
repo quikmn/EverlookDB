@@ -64,7 +64,7 @@
 -- stack:Banner(path) draw one anywhere else (an addon's own window); UI.BannerBackdrop(holder) puts one behind a
 -- page's header (title and a line of text on its left), as the /edb home does.
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 26
+local MAJOR, MINOR = "EverlookUI-1", 27
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -6700,18 +6700,21 @@ function UI.HomeView(parent, opts)
 		local state, reason = UI.AddonState(folder)
 		if state == "loaded" or UI.homePages[folder] then
 			local tabs = loaded(e, UI.HomePageOf(folder))
-			-- the first visit of this page while the home is open: the tab used last (or the first) is shown
+			-- the first visit of this page while the home is open: the tab you used last is shown again, but only one
+			-- that showed a page here before (remembered when it did) or one the addon marks page = true. Opening the
+			-- page never clicks anything else for you: a tab that does something (unlock, copy, test) only runs when
+			-- you click it. Nothing remembered: the page's list.
 			if not self.hosted and #tabs > 0 and self.autoFor ~= folder then
 				self.autoFor = folder
 				local st = opts.store and opts.store()
 				local want = type(st) == "table" and st[folder] or nil
 				local pick
 				for i, d in ipairs(tabs) do
-					if homeValue(d.label) == want and not self.nohost[key(d.label)] then pick = i break end
+					if not d.action and homeValue(d.label) == want and not self.nohost[key(d.label)] then pick = i break end
 				end
 				if not pick then
 					for i, d in ipairs(tabs) do
-						if not self.nohost[key(d.label)] then pick = i break end
+						if d.page == true and not self.nohost[key(d.label)] then pick = i break end
 					end
 				end
 				if pick then self:Run(tabs[pick].onClick, pick) end
