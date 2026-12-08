@@ -2,7 +2,7 @@
 ## Title: EverlookDB: dungeons, loot, quests
 ## Notes: WoW Forever's dungeons, their loot and quests in game, and it shares game facts with EverlookDB.com while you play. Nothing about you. /edb
 ## Author: quikmn
-## Version: v0.17.8
+## Version: v0.17.9
 ## SavedVariables: EverlookDBData, EverlookDBSettings
 ## IconTexture: Interface\AddOns\EverlookDB\Media\icon
 
