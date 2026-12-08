@@ -46,7 +46,7 @@ if not G or not Care then
     Compact = function() return 0, 0 end,
   }
   ns.Guard, ns.Care = G, Care
-  local restart = "The addon was updated while the game was running. Restart the game to finish the update; it keeps recording meanwhile."
+  local restart = "The addon was updated while the game was running. Restart the game to finish the update; it keeps working meanwhile."
   ns.ReportLines = function() return { restart } end
   ns.Problems = function() return { restart } end
   ns.Notes = function() return {} end
@@ -1928,7 +1928,7 @@ local handlers = {
       settings.lastSave = savingAt
       if settings.savedMessage then
         C_Timer.After(2, function()
-          print("|cffffd200EverlookDB|r data saved. Thanks! /edb to see what's recorded so far.")
+          print("|cffffd200EverlookDB|r data saved. Thanks! The EverlookDB settings show what you've added so far.")
         end)
       end
     end

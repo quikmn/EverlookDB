@@ -41,8 +41,8 @@ step("errors: a handler that throws is counted by its event, with a sample that 
 	MOCK.log = {}
 	SlashCmdList.EVERLOOKDB("errors")
 	check(table.concat(MOCK.log, " "):find("event:QUEST_TURNED_IN x2", 1, true), "/edb errors: " .. table.concat(MOCK.log, " / "))
-	check(table.concat(ns.Problems(), " "):find("2 errors while recording", 1, true), "problems count the addon's own errors only: " .. table.concat(ns.Problems(), " "))
-	check(table.concat(ns.Problems(), " "):find("while recording since you logged in", 1, true), "status doesn't say so")
+	check(table.concat(ns.Problems(), " "):find("2 errors since you logged in", 1, true), "problems count the addon's own errors only: " .. table.concat(ns.Problems(), " "))
+	check(table.concat(ns.Problems(), " "):find("/edb errors lists them", 1, true), "status doesn't say so")
 end)
 
 step("errors: the once-a-second scan goes on after one tick failed; kinds and samples stay bounded", function()
@@ -331,7 +331,7 @@ step("login: a step that fails is counted and the rest still runs", function()
 	nearWorld({ "Creature-0-1-2-3-4140-0000AF0001" })
 	EverlookDBData.npc[4140] = nil
 	tick(1)
-	check(EverlookDBData.npc[4140], "recording stopped")
+	check(EverlookDBData.npc[4140], "collecting stopped")
 	unstubAll()
 	EverlookDBData.health = nil
 	MOCK.Fire("PLAYER_LOGIN"); MOCK.RunTimers()
@@ -443,8 +443,8 @@ step("status after a dungeon run: the dungeon, what was looted there, and what h
 	MOCK.log = {}
 	SlashCmdList.EVERLOOKDB("status")
 	local s = table.concat(MOCK.log, "\n")
-	check(s:find("Recorded lately:", 1, true) and s:find("Krol'dok Stronghold|r (dungeon), now: 1 NPC (1 without a name yet), 2 corpses and nodes looted (3 items).", 1, true), s)
-	check(not s:find("while recording since you logged in", 1, true) and not s:find("loot window", 1, true), "problems: " .. s)
+	check(s:find("Added lately:", 1, true) and s:find("Krol'dok Stronghold|r (dungeon), now: 1 NPC (1 without a name yet), 2 corpses and nodes looted (3 items).", 1, true), s)
+	check(not s:find("errors since you logged in", 1, true) and not s:find("error since you logged in", 1, true) and not s:find("loot window", 1, true), "problems: " .. s)
 	check(s:find("Where the %d+ NPCs are: %d+ on the map"), "coverage line")
 	-- the tally lives in the settings, which are never uploaded, and holds no GUID
 	check(EverlookDBData.recent == nil and not hasText(EverlookDBSettings, "Creature-"), "tally in the data, or a GUID in it")
@@ -490,6 +490,6 @@ end)
 
 step("paused: status says so; nothing is tallied", function()
 	SlashCmdList.EVERLOOKDB("off")
-	check(table.concat(ns.Problems(), " "):find("paused", 1, true), "status doesn't say paused")
+	check(table.concat(ns.Problems(), " "):find("Sharing game data is off", 1, true), "status doesn't say sharing is off")
 	SlashCmdList.EVERLOOKDB("on")
 end)
