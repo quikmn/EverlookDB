@@ -1,5 +1,8 @@
 # EverlookDB
 
+## Unreleased
+- Dungeons has a picture across the top: a party walking into a torch-lit dungeon at night. Your addons’ pages in this window show their own picture behind the title.
+
 ## v0.17.0 (2026-12-08)
 - A slim title bar across the top of the window, the same as in all our addons: drag it to move the window; the gear and close sit on the right. The window is a little shorter.
 - Dungeons: Loot and Quests are now tabs over the right side, like an addon’s page, with how many quests you can do something about right now.

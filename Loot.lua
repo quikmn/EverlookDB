@@ -973,9 +973,21 @@ local function build(body)
   win = CreateFrame("Frame", "EverlookDBLootWindow", body)
   win.eluiTheme = T
 
+  -- the night picture across the top (EverlookUI 25): a party walking into a torch-lit dungeon; low, the lists keep
+  -- their room
+  local bannerH = 0
+  if UI.SetBanner then
+    local banner = win:CreateTexture(nil, "ARTWORK")
+    banner:SetPoint("TOPLEFT", 0, 0)
+    local path = "Interface\\AddOns\\EverlookDB\\Media\\DungeonsBanner"
+    bannerH = UI.SetBanner(banner, path, math.max(400, body:GetWidth() or 900), 90) + 8
+    win:HookScript("OnSizeChanged", function(_, w) if w and w > 2 then UI.SetBanner(banner, path, w, 90) end end)
+    win.banner = banner
+  end
+
   -- search and filters
   local search = UI.EditBox(win, 260, 26)
-  search:SetPoint("TOPLEFT", 2, -2)
+  search:SetPoint("TOPLEFT", 2, -2 - bannerH)
   local hint = UI.Text(search, T.font, T.muted)
   hint:SetPoint("LEFT", 26, 0)
   hint:SetText("Search loot: agility staff, sfk ring")
@@ -1026,7 +1038,7 @@ local function build(body)
   UI.Tooltip(clear, "Clear", "Clears the search and the filters.")
 
   -- three columns: dungeons, bosses (and the dungeon's quests), items
-  local top, bottom = -38, 20
+  local top, bottom = -38 - bannerH, 20
   local left = panel(win)
   left:SetPoint("TOPLEFT", 0, top)
   left:SetPoint("BOTTOMLEFT", 0, bottom)
