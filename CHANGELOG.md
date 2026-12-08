@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.9 (2026-12-08)
 - Moving the /edb window no longer makes it snap to the side or the top: it now simply follows your mouse and stops at the edge of the screen.
 
 ## v0.17.8 (2026-12-08)
