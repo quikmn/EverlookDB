@@ -71,16 +71,18 @@ local function applySize()
   -- never re-anchor while you drag it: that made the window jump to the side; it fits when you let go
   if frame.moving or frame.sizing then frame.fitLater = true return end
   local size = S().size
-  local screenH = (UIParent and UIParent:GetHeight() or 1080) - 40
+  local screenH = (UIParent and UIParent:GetHeight() or 1080) - 60
   local w = math.max(MIN_W, type(size) == "table" and tonumber(size[1]) or W)
   local h = math.max(MIN_H, type(size) == "table" and tonumber(size[2]) or math.min(H, screenH))
   if current == "addon" then
     if M.fitW then w = math.max(w, M.fitW + M.NAV_W + 32) end
     if M.fitH then h = math.max(h, M.fitH + HEAD + FOOT) end
   end
-  -- never bigger than the screen
-  local sw = (UIParent and UIParent:GetWidth() or 1920)
-  w, h = math.min(w, sw), math.min(h, screenH + 40)
+  -- never as big as the screen: a window as tall as the screen can't be moved up or down, and the game snaps it back
+  -- to the top at every pull (a 1080p game window without a UI scale is only 768 tall). It keeps 60 to spare.
+  local sw, shh = (UIParent and UIParent:GetWidth() or 1920), (UIParent and UIParent:GetHeight() or 1080)
+  w = math.min(w, sw - 60)
+  h = math.min(h, shh - 60)
   local cw, ch = frame:GetWidth(), frame:GetHeight()
   if not (cw and ch and math.abs(cw - w) < 1 and math.abs(ch - h) < 1) then
     local l, t = frame:GetLeft(), frame:GetTop()
@@ -428,7 +430,10 @@ local function build()
 
   -- resize from the bottom right corner (the same dots as in our other windows); the size is kept for every page
   frame:SetResizable(true)
-  if frame.SetResizeBounds then frame:SetResizeBounds(MIN_W, MIN_H) elseif frame.SetMinResize then frame:SetMinResize(MIN_W, MIN_H) end
+  local sh = (UIParent and UIParent:GetHeight() or 1080) - 60
+  local sw = (UIParent and UIParent:GetWidth() or 1920) - 60
+  if frame.SetResizeBounds then frame:SetResizeBounds(MIN_W, math.min(MIN_H, sh), sw, sh)
+  elseif frame.SetMinResize then frame:SetMinResize(MIN_W, math.min(MIN_H, sh)); if frame.SetMaxResize then frame:SetMaxResize(sw, sh) end end
   local grip = CreateFrame("Button", nil, frame)
   grip:SetSize(16, 16)
   grip:SetPoint("BOTTOMRIGHT", -3, 3)

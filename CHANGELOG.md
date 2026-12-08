@@ -1,5 +1,8 @@
 # EverlookDB
 
+## Unreleased
+- On smaller game windows, the window could grow as tall as the whole screen, and then every pull snapped it back to the top. It now always leaves room above and below, so it moves freely, and you can't resize it past the screen either.
+
 ## v0.17.5 (2026-12-08)
 - The window no longer jumps up when you start dragging it. When it got bigger, its bottom could end up below the edge of the screen and the game pushed it back up at the first pull. It now stays fully on screen whenever its size changes.
 
