@@ -1,7 +1,9 @@
--- EverlookDB: the main window (/edb). A shell with pages: today one, Dungeons (loot and quests, Loot.lua); later a
--- column on the left can list more pages (our other addons) without changing the pages themselves.
+-- EverlookDB: the main window (/edb), the home of every EverlookDB addon. A column on the left: Dungeons (loot and
+-- quests, Loot.lua), then "Your addons" (each installed EverlookDB addon: its page, with one-click rows into that
+-- addon's own window, from EverlookUI's home pages), then a folded "More from us" (the ones you don't have, or have
+-- turned off). The right side shows the chosen page.
 --   M.AddPage(id, { title, subtitle, icon, build = fn(body) -> page frame, show = fn(), footer = text })
---   M.Open(id) / M.Toggle() / M.IsShown()
+--   M.Open(id) / M.OpenAddon(folder) / M.Toggle() / M.IsShown()
 -- The header has the title, a gear (the settings window) and close; the footer says whether game data is being
 -- shared with EverlookDB (a click opens its page in the settings).
 local ADDON, ns = ...
@@ -14,9 +16,10 @@ local M = { pages = {}, order = {} }
 ns.Main = M
 
 local T = app.T or UI.MakeTheme({ 1.0, 0.824, 0.0 })
-local W, H = 1000, 600
+local W, H = 1150, 620
 local HEAD, FOOT = 50, 34
-M.NAV_W = 0 -- the left column for more pages, once there is one
+M.NAV_W = 170 -- the left column: Dungeons, your addons, more from us
+local NAV_ROW = 28
 
 local frame, current
 
@@ -58,10 +61,12 @@ end
 M.RefreshFooter = refreshFooter
 
 local function showPage(id)
-  local p = M.pages[id] or M.order[1]
+  local p = M.pages[id] or M.pages.dungeons or M.order[1]
+  if p and p.id == "addon" and not S().folder then p = M.pages.dungeons or p end
   if not p then return end
   current = p.id
   S().page = p.id
+  if M.PaintNav then M.PaintNav() end
   for _, q in ipairs(M.order) do
     if q.frame then q.frame:SetShown(q == p) end
   end
@@ -70,10 +75,215 @@ local function showPage(id)
     p.frame:SetAllPoints(frame.body)
   end
   p.frame:Show()
-  frame.subtitle:SetText(p.subtitle or "")
+  frame.subtitle:SetText((type(p.subtitle) == "function" and p.subtitle()) or (type(p.subtitle) == "string" and p.subtitle) or "")
   refreshFooter()
   if p.show then p.show() end
 end
+
+------------------------------------------------------------------------
+-- The left column: Dungeons, your addons, more from us
+------------------------------------------------------------------------
+local function hiddenSet()
+  local s = S()
+  if type(s.hidden) ~= "table" then s.hidden = {} end
+  return s.hidden
+end
+
+-- The addons the column lists: yours (installed and on) and more (not installed, turned off). EverlookDB itself is
+-- the window, so it isn't listed.
+function M.Lists()
+  return UI.HomeLists(hiddenSet(), { [ADDON] = true })
+end
+
+local function navRow(nav, i)
+  nav.rows = nav.rows or {}
+  local b = nav.rows[i]
+  if b then return b end
+  b = CreateFrame("Button", nil, nav)
+  b:SetHeight(NAV_ROW)
+  b.hover = U.Round(b, 5, "BACKGROUND")
+  b.hover:SetAllPoints(b)
+  b.hover:SetVertexColor(T.surfaceHi[1], T.surfaceHi[2], T.surfaceHi[3], 0.6)
+  b.hover:Hide()
+  b.bg = U.Round(b, 5, "BACKGROUND", 1)
+  b.bg:SetAllPoints(b)
+  b.bg:SetVertexColor(rgba(T.accentDim))
+  b.bg:Hide()
+  b.bar = U.Solid(b, "ARTWORK", rgba(T.accent))
+  b.bar:SetSize(3, 14)
+  b.bar:SetPoint("LEFT", 0, 0)
+  b.bar:Hide()
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetSize(14, 14)
+  b.icon:SetPoint("LEFT", 10, 0)
+  b.badge = UI.Text(b, T.fontSmall, T.muted)
+  b.badge:SetPoint("RIGHT", -8, 0)
+  b.badge:SetJustifyH("RIGHT")
+  b.badge:SetWordWrap(false)
+  b.text = UI.Text(b, T.font, T.muted)
+  b.text:SetPoint("LEFT", 32, 0)
+  b.text:SetPoint("RIGHT", b.badge, "LEFT", -4, 0)
+  b.text:SetWordWrap(false)
+  b:SetScript("OnEnter", function(self)
+    if not self.active then self.hover:Show(); self.text:SetTextColor(rgba(T.text)) end
+    if self.tip then
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(self.tipTitle or self.text:GetText() or "", 1, 1, 1)
+      GameTooltip:AddLine(self.tip, 0.6, 0.62, 0.68, true)
+      GameTooltip:Show()
+    end
+  end)
+  b:SetScript("OnLeave", function(self)
+    self.hover:Hide()
+    if not self.active then self.text:SetTextColor(rgba(T.muted)) end
+    GameTooltip:Hide()
+  end)
+  b:SetScript("OnClick", function(self) if self.onClick then self.onClick(self) end end)
+  nav.rows[i] = b
+  return b
+end
+
+local function navHead(nav, i)
+  nav.heads = nav.heads or {}
+  local h = nav.heads[i]
+  if not h then
+    h = UI.Text(nav, T.fontSmall, T.muted)
+    nav.heads[i] = h
+  end
+  return h
+end
+
+-- the lit row: Dungeons, or the addon shown on the right
+local function isActive(key)
+  if key == "dungeons" then return current == "dungeons" end
+  return current == "addon" and S().folder == key
+end
+
+function M.PaintNav()
+  local nav = frame and frame.nav
+  if not nav or not nav.rows then return end
+  for _, b in ipairs(nav.rows) do
+    if b:IsShown() and b.key then
+      local on = isActive(b.key)
+      b.active = on
+      b.bg:SetShown(on)
+      b.bar:SetShown(on)
+      b.text:SetTextColor(rgba(on and T.text or T.muted))
+      b.text:SetAlpha((b.dim and not on) and 0.75 or 1)
+      b.icon:SetVertexColor(rgba(on and T.accent or T.muted))
+    end
+  end
+end
+
+-- Draws the column again (on open, when an addon hands over its page, when one is hidden or turned on).
+function M.RefreshNav()
+  local nav = frame and frame.nav
+  if not nav then return end
+  local yours, more = M.Lists()
+  local y, r, h = 0, 0, 0
+  local function row(key, label, icon, badge, onClick, dim, tip)
+    r = r + 1
+    local b = navRow(nav, r)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", 0, -y)
+    b:SetPoint("RIGHT", nav, "RIGHT", 0, 0)
+    y = y + NAV_ROW + 2
+    b.key, b.onClick, b.dim, b.tip, b.tipTitle = key, onClick, dim, tip, nil
+    b.text:SetText(label)
+    b.badge:SetText(badge or "")
+    if not UI.SetIcon(b.icon, icon or "puzzle") then b.icon:Hide() end
+    b.icon:SetVertexColor(rgba(T.muted))
+    b.text:SetTextColor(rgba(T.muted))
+    b.active = false
+    b.bg:Hide(); b.bar:Hide()
+    b:Show()
+    return b
+  end
+  local function head(text)
+    h = h + 1
+    local fs = navHead(nav, h)
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", 10, -(y + 10))
+    fs:SetText(text)
+    fs:Show()
+    y = y + 28
+  end
+  row("dungeons", "Dungeons", "bag", nil, function() M.Open("dungeons") end)
+  if #yours > 0 then
+    head("YOUR ADDONS")
+    for _, it in ipairs(yours) do
+      local page = UI.homePages[it.folder]
+      local badge = page and page.badge and UI.HomeValue(page.badge) or nil
+      row(it.folder, it.entry.short or it.folder, (page and page.icon) or it.entry.icon, badge and tostring(badge) or nil,
+        function() M.OpenAddon(it.folder) end, false, it.entry.what)
+    end
+  end
+  if #more > 0 then
+    local open = S().moreOpen
+    y = y + 6
+    local b = row(nil, "More from us (" .. #more .. ")", open and "minus" or "plus", nil, function()
+      S().moreOpen = not S().moreOpen
+      M.RefreshNav()
+    end, true, "EverlookDB addons you don't have, or have turned off.")
+    b.tipTitle = "More from us"
+    if open then
+      for _, it in ipairs(more) do
+        local chip = (it.state == "off" and "off") or (it.state == "broken" and "not started") or nil
+        row(it.folder, it.entry.short or it.folder, it.entry.icon, chip, function() M.OpenAddon(it.folder) end, true, it.entry.what)
+      end
+    end
+  end
+  for i = r + 1, #(nav.rows or {}) do nav.rows[i]:Hide(); nav.rows[i].key = nil end
+  for i = h + 1, #(nav.heads or {}) do nav.heads[i]:Hide() end
+  nav:SetHeight(math.max(1, y))
+  if nav.scroll and nav.scroll.UpdateBar then nav.scroll.UpdateBar() end
+  M.PaintNav()
+end
+
+function M.BuildNav(f)
+  local side = CreateFrame("Frame", nil, f)
+  side.eluiTheme = T
+  side:SetPoint("TOPLEFT", 12, -HEAD)
+  side:SetPoint("BOTTOMLEFT", 12, FOOT)
+  side:SetWidth(M.NAV_W - 12)
+  local scroll = UI.ScrollPage(side)
+  f.navSide = side
+  f.nav = scroll.child
+  f.nav.scroll = scroll
+end
+
+-- An addon's page on the right (installed, turned off or not installed).
+function M.OpenAddon(folder)
+  S().folder = folder
+  M.Open("addon")
+end
+
+local view
+M.AddPage("addon", {
+  title = "Your addons", icon = "puzzle",
+  subtitle = function()
+    local e = UI.FamilyEntry(S().folder)
+    return e and e.name or ""
+  end,
+  build = function(body)
+    view = UI.HomeView(body, {
+      onHide = function(folder)
+        hiddenSet()[folder] = true
+        if S().folder == folder then S().folder = nil; M.Open("dungeons") end
+        M.RefreshNav()
+      end,
+      onChange = function() M.RefreshNav() end,
+    })
+    return view
+  end,
+  show = function() if view and S().folder then view:ShowAddon(S().folder) end end,
+})
+M.View = function() return view end
+
+-- an addon that hands over its page after the window was drawn gets its row now
+UI.OnHomePage(function()
+  if frame and frame:IsShown() then M.RefreshNav() end
+end)
 
 local function build()
   frame = CreateFrame("Frame", "EverlookDBMainWindow", UIParent)
@@ -127,7 +337,9 @@ local function build()
   gear:SetScript("OnLeave", function(self) self.icon:SetVertexColor(rgba(T.muted)); GameTooltip:Hide() end)
   frame.gear = gear
 
-  -- the pages' place (a left column for more pages would start at NAV_W)
+  M.BuildNav(frame)
+
+  -- the pages' place, right of the left column
   frame.body = CreateFrame("Frame", nil, frame)
   frame.body.eluiTheme = T
   frame.body:SetPoint("TOPLEFT", 16 + M.NAV_W, -HEAD)
@@ -152,7 +364,7 @@ local function build()
   frame.credit:SetPoint("BOTTOMRIGHT", -18, 13)
   frame.credit:SetJustifyH("RIGHT")
 
-  frame:SetScript("OnShow", function() showPage(current or S().page) end)
+  frame:SetScript("OnShow", function() M.RefreshNav(); showPage(current or S().page) end)
   frame:SetScript("OnHide", function() GameTooltip:Hide() end)
   UI.CloseOnEscape(frame)
   frame.eluiEscape = function()
@@ -177,3 +389,8 @@ end
 
 function M.IsShown() return frame ~= nil and frame:IsShown() end
 function M.Current() return current end
+
+-- Key Bindings > AddOns > EverlookDB (Bindings.xml)
+BINDING_HEADER_EVERLOOKDB = "EverlookDB"
+BINDING_NAME_EVERLOOKDB_TOGGLE = "Open or close EverlookDB"
+function EverlookDB_ToggleHome() M.Toggle() end

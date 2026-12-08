@@ -16,6 +16,7 @@ local function step(name, fn)
 	end
 end
 local function check(cond, msg) if not cond then error(msg, 2) end end
+local function eq(a, b, what) if a ~= b then error((what or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end end
 local function last() return MOCK.log[#MOCK.log] or "" end
 
 -- Extra API the collector touches
@@ -184,6 +185,98 @@ step("bare /edb opens the main EverlookDB window (dungeons); the gear and the sh
 	f:Hide()
 end)
 
+step("the home: Dungeons, your addons with their pages, more from us folded; hide, turn on, key binding", function()
+	local UI = LibStub("EverlookUI-1")
+	local saved = C_AddOns
+	local world = { EverlookDB = "loaded", EverlookDBAuctions = "loaded", Whack = "loaded", EverlookPets = "off" }
+	C_AddOns = {
+		GetAddOnMetadata = saved.GetAddOnMetadata,
+		IsAddOnLoaded = function(n) return world[n] == "loaded" end,
+		DoesAddOnExist = function(n) return world[n] ~= nil end,
+		GetAddOnInfo = function(n) if not world[n] then return n, nil, nil, false, "MISSING" end return n, n, "", true, nil end,
+		GetAddOnEnableState = function(n) return world[n] == "off" and 0 or 2 end,
+		EnableAddOn = function(n) if world[n] == "off" then world[n] = "on" end end,
+	}
+	local opened
+	UI.RegisterHomePage({
+		addon = "EverlookDBAuctions", badge = function() return "2d" end,
+		status = function() return "Alliance: 812 prices, 2 days old" end,
+		rows = { { label = "Gold and income", onClick = function() opened = "gold" end } },
+		primary = { label = "Search prices", onClick = function() opened = "search" end },
+	})
+	local M = ns.Main
+	M.Open("dungeons")
+	local m = EverlookDBMainWindow
+	local function rows()
+		local out = {}
+		for _, b in ipairs(m.nav.rows) do if b:IsShown() then out[#out + 1] = b end end
+		return out
+	end
+	local function labels()
+		local t = {}
+		for _, b in ipairs(rows()) do t[#t + 1] = b.text:GetText() .. (b.badge:GetText() ~= "" and ("[" .. b.badge:GetText() .. "]") or "") end
+		return table.concat(t, ",")
+	end
+	local yours, more = M.Lists()
+	for _, it in ipairs(yours) do check(it.folder ~= "EverlookDB", "the home doesn't list itself") end
+	check(#more > 0, "something to offer")
+	local first = labels()
+	check(first:find("^Dungeons,Auctions%[2d%],Whack,More from us %(%d+%)$") ~= nil, "nav: " .. first)
+	check(rows()[1].active, "Dungeons is lit")
+	-- an addon's page: one click
+	rows()[2]:GetScript("OnClick")(rows()[2])
+	eq(M.Current(), "addon", "the addon page")
+	local view = M.View()
+	eq(view.title:GetText(), "Auctions", "its page")
+	eq(view.status:GetText(), "Alliance: 812 prices, 2 days old", "status line")
+	check(rows()[2].active and not rows()[1].active, "its row is lit")
+	view.rows[1]:GetScript("OnClick")(view.rows[1])
+	eq(opened, "gold", "a row opens the addon's page")
+	-- Whack registered nothing: a page made from its slash
+	rows()[3]:GetScript("OnClick")(rows()[3])
+	eq(view.primary:GetText(), "Open Whack", "a made page opens the addon")
+	-- more from us: folded, then open; the off one says so and turns on
+	local moreRow = rows()[4]
+	moreRow:GetScript("OnClick")(moreRow)
+	local open = labels()
+	check(open:find("Pets[off]", 1, true) and open:find("Crafting", 1, true), "more, unfolded: " .. open)
+	check(not open:find("Camping", 1, true) and not open:find("Quests", 1, true), "private addons are never offered")
+	check(not open:find("Disenchant", 1, true) and not open:find("Colors", 1, true), "retired addons are never offered")
+	for _, b in ipairs(rows()) do
+		if b.key == "EverlookPets" then b:GetScript("OnClick")(b) end
+	end
+	eq(view.primary:GetText(), "Turn on", "Turn on")
+	view.primary:GetScript("OnClick")(view.primary)
+	eq(world.EverlookPets, "on", "EnableAddOn")
+	eq(view.primary:GetText(), "Reload now", "then Reload now")
+	-- hide a missing one: gone from the list, back to Dungeons
+	for _, b in ipairs(rows()) do
+		if b.key == "EverlookDBCrafting" then b:GetScript("OnClick")(b) end
+	end
+	check(not view.primary:IsShown(), "no gold button for a missing addon")
+	view.links[1]:GetScript("OnClick")(view.links[1])
+	check(not labels():find("Crafting", 1, true), "hidden: " .. labels())
+	eq(M.Current(), "dungeons", "back on Dungeons")
+	check(EverlookDBSettings.main.hidden.EverlookDBCrafting, "remembered")
+	-- the window opens on the last page
+	M.OpenAddon("EverlookDBAuctions")
+	m:Hide()
+	SlashCmdList.EVERLOOKDB("")
+	eq(M.Current(), "addon", "reopens on the page used last")
+	-- key binding
+	EverlookDB_ToggleHome()
+	check(not m:IsShown(), "the binding closes it")
+	EverlookDB_ToggleHome()
+	check(m:IsShown(), "and opens it")
+	local xml = assert(io.open(ROOT .. "/Bindings.xml")):read("*a")
+	check(xml:find("EVERLOOKDB_TOGGLE", 1, true) and xml:find("EverlookDB_ToggleHome()", 1, true), "Bindings.xml")
+	check(BINDING_NAME_EVERLOOKDB_TOGGLE ~= nil, "binding name")
+	m:Hide()
+	EverlookDBSettings.main.page, EverlookDBSettings.main.folder, EverlookDBSettings.main.hidden = "dungeons", nil, nil
+	UI.homePages.EverlookDBAuctions = nil
+	C_AddOns = saved
+end)
+
 step("settings window: every section builds; the sharing switch; Escape closes", function()
 	ns.app:Open()
 	local f = EverlookDBOptionsWindow
@@ -264,7 +357,8 @@ step("privacy: the data file holds no settings and no window position", function
 end)
 
 step("no taint: only our own globals", function()
-	local allowed = { EverlookDBData = true, EverlookDBSettings = true, SLASH_EVERLOOKDB1 = true, SLASH_EVERLOOKDB2 = true, LibStub = true }
+	local allowed = { EverlookDBData = true, EverlookDBSettings = true, SLASH_EVERLOOKDB1 = true, SLASH_EVERLOOKDB2 = true, LibStub = true,
+		BINDING_HEADER_EVERLOOKDB = true, BINDING_NAME_EVERLOOKDB_TOGGLE = true, EverlookDB_ToggleHome = true }
 	for k in pairs(globalWrites) do check(allowed[k], "addon assigned the global " .. tostring(k)) end
 	check(next(UISpecialFrames) == nil, "UISpecialFrames used")
 end)
