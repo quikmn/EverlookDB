@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.5 (2026-12-08)
 - The window no longer jumps up when you start dragging it. When it got bigger, its bottom could end up below the edge of the screen and the game pushed it back up at the first pull. It now stays fully on screen whenever its size changes.
 
 ## v0.17.4 (2026-12-08)
