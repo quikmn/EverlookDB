@@ -78,14 +78,38 @@ local function applySize()
     if M.fitW then w = math.max(w, M.fitW + M.NAV_W + 32) end
     if M.fitH then h = math.max(h, M.fitH + HEAD + FOOT) end
   end
+  -- never bigger than the screen
+  local sw = (UIParent and UIParent:GetWidth() or 1920)
+  w, h = math.min(w, sw), math.min(h, screenH + 40)
   local cw, ch = frame:GetWidth(), frame:GetHeight()
-  if cw and ch and math.abs(cw - w) < 1 and math.abs(ch - h) < 1 then return end
-  local l, t = frame:GetLeft(), frame:GetTop()
-  if l and t then
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+  if not (cw and ch and math.abs(cw - w) < 1 and math.abs(ch - h) < 1) then
+    local l, t = frame:GetLeft(), frame:GetTop()
+    if l and t then
+      frame:ClearAllPoints()
+      frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+    end
+    frame:SetSize(w, h)
   end
-  frame:SetSize(w, h)
+  M.KeepOnScreen()
+end
+
+-- A window that grew past the bottom or right edge of the screen is moved back up/left right away. The game keeps it
+-- on the screen anyway as soon as you drag it, which made it jump up at the first pull.
+function M.KeepOnScreen()
+  if not frame or frame.moving or frame.sizing then return end
+  local l, t, w, h = frame:GetLeft(), frame:GetTop(), frame:GetWidth(), frame:GetHeight()
+  if not (l and t and w and h) then return end
+  local sw, sh = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
+  local nl, nt = l, t
+  if nt - h < 0 then nt = h end
+  if nt > sh then nt = sh end
+  if nl + w > sw then nl = sw - w end
+  if nl < 0 then nl = 0 end
+  if math.abs(nl - l) < 0.5 and math.abs(nt - t) < 0.5 then return end
+  frame:ClearAllPoints()
+  frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", nl, nt)
+  local p, _, rp, x, y = frame:GetPoint()
+  S().point = { p, rp, x, y }
 end
 M.ApplySize = applySize
 
@@ -356,6 +380,7 @@ local function build()
   end
   frame:SetScript("OnDragStart", function(self)
     if self.moving then return end
+    M.KeepOnScreen() -- fully on screen first, so the game has nothing to snap
     self.moving = true
     self:StartMoving()
   end)
@@ -429,6 +454,7 @@ local function build()
       S().point = { p, rp, x, y }
     end
     if frame.fitLater then frame.fitLater = nil; applySize() end
+    M.KeepOnScreen()
   end
   grip:SetScript("OnMouseDown", function(_, button)
     if button ~= "LeftButton" or frame.moving then return end

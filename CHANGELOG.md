@@ -1,5 +1,8 @@
 # EverlookDB
 
+## Unreleased
+- The window no longer jumps up when you start dragging it. When it got bigger, its bottom could end up below the edge of the screen and the game pushed it back up at the first pull. It now stays fully on screen whenever its size changes.
+
 ## v0.17.4 (2026-12-08)
 - The window keeps one size on every page, so it no longer gets wider or narrower as you click between Dungeons and your addons. It is a little narrower than Dungeons used to be.
 - Drag the bottom right corner to resize it; it keeps the size you leave it at.
