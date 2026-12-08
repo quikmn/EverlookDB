@@ -85,6 +85,10 @@ function ns.InitSettings(data)
   end
   -- options that no longer exist (the save pop-up after loading screens)
   s.saveReminder, s.reminderMinutes = nil, nil
+  -- the move log (/edb debug moves): what tried to place a window of ours while it was dragged; kept across sessions
+  if type(s.moveLog) ~= "table" then s.moveLog = {} end
+  local lib = LibStub and LibStub("EverlookUI-1", true)
+  if lib and lib.SetMoveLogStore then lib.SetMoveLogStore(s.moveLog) end
   if data and data.paused ~= nil then
     if data.paused then s.paused = true end
     data.paused = nil

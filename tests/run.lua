@@ -277,10 +277,56 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 		"pulled off the top right: it stops at the screen's edge")
 	M.MoveTo(cx - 5000, cy - 5000)
 	check(got.x >= -0.5 and got.y - m:GetHeight() >= -0.5, "pulled off the bottom left: it stops at the edge")
-	m.SetPoint = origSet
+	-- while it moves nothing else places it: a page change's fit waits, a SetPoint from elsewhere is held back and noted
+	local placed = got
+	UI.ClearMoveLog()
+	M.fitW, M.fitH = 700, 300
+	M.ApplySize()
+	check(m.fitLater, "a fit while it moves waits until you let go")
+	m:ClearAllPoints()
+	m:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	check(got == placed, "a SetPoint from elsewhere doesn't reach the window while it moves")
+	local log = UI.MoveLog()
+	check(log == EverlookDBSettings.moveLog, "the move log is kept in the settings")
+	check(#log == 2 and log[2].what == "held back while moving" and log[2].win == "EverlookDB (/edb)"
+		and tostring(log[2].ctx):find("page ", 1, true) and log[2].detail:find("SetPoint CENTER", 1, true), "and it is noted, with the page shown")
+	M.fitW, M.fitH = nil, nil
+	m.StartMoving = function() error("the game's mover must not be used") end
+	m.StartSizing = function() error("the game's sizer must not be used") end
 	m:GetScript("OnDragStop")(m)
-	check(not m.moving and type(EverlookDBSettings.main.point) == "table",
-		"letting go ends the move and keeps the place")
+	check(not m.moving and not m.fitLater and type(EverlookDBSettings.main.point) == "table",
+		"letting go ends the move, does the fit that waited and keeps the place")
+	check(got.p == "TOPLEFT", "and it is held by its top left corner")
+	m.SetPoint = origSet
+	-- the title bar moves it the same way
+	m.titleBar:GetScript("OnDragStart")(m.titleBar)
+	check(m.moving and UI.IsMoving(m) == "move", "the title bar starts the same move")
+	m.titleBar:GetScript("OnDragStop")(m.titleBar)
+	check(not m.moving and not UI.IsMoving(), "and ends it")
+	-- resizing is our own too: the corner follows the mouse, never past the screen less 60, and the size is kept
+	m.grip:GetScript("OnMouseDown")(m.grip, "LeftButton")
+	check(m.sizing and UI.IsMoving(m) == "size", "the grip starts a resize")
+	local w0, h0 = m:GetWidth(), m:GetHeight()
+	UI.SizeTo(cx + 40, cy + 30)
+	check(math.abs(m:GetWidth() - (w0 + 40)) < 1 and math.abs(m:GetHeight() - (h0 - 30)) < 1,
+		"its corner follows the mouse: " .. m:GetWidth() .. "x" .. m:GetHeight())
+	UI.SizeTo(cx + 9000, cy - 9000)
+	check(m:GetWidth() <= UIParent:GetWidth() - 60 and m:GetHeight() <= UIParent:GetHeight() - 60, "never as big as the screen")
+	UI.SizeTo(cx - 9000, cy + 9000)
+	check(m:GetWidth() >= 1050 and m:GetHeight() >= 560, "never smaller than its least size")
+	m.grip:GetScript("OnMouseUp")(m.grip)
+	check(not m.sizing and not UI.IsMoving(), "letting go ends it")
+	check(EverlookDBSettings.main.size[1] == 1050 and EverlookDBSettings.main.size[2] == 560, "and the size is kept")
+	EverlookDBSettings.main.size = nil
+	m.StartMoving, m.StartSizing = nil, nil
+	-- /edb debug moves prints what was noted
+	local before = #MOCK.log
+	SlashCmdList.EVERLOOKDB("debug moves")
+	local said = table.concat(MOCK.log, " / ", before + 1)
+	check(said:find("EverlookDB (/edb)", 1, true) and said:find("held back while moving", 1, true), "/edb debug moves: " .. said)
+	SlashCmdList.EVERLOOKDB("debug moves clear")
+	check(#UI.MoveLog() == 0, "/edb debug moves clear")
+	M.ApplySize()
 	rows()[1]:GetScript("OnClick")(rows()[1])
 	rows()[2]:GetScript("OnClick")(rows()[2])
 	view.rows[1]:GetScript("OnClick")(view.rows[1])
@@ -464,8 +510,10 @@ end)
 
 step("privacy: the data file holds no settings and no window position", function()
 	ns.app:Open()
+	EverlookDBOptionsWindow:GetScript("OnDragStart")(EverlookDBOptionsWindow)
 	EverlookDBOptionsWindow:GetScript("OnDragStop")(EverlookDBOptionsWindow)
 	check(EverlookDBSettings.window, "window position not saved")
+	check(EverlookDBData.moveLog == nil and type(EverlookDBSettings.moveLog) == "table", "the move log is kept with the settings, not the data")
 	for _, k in ipairs({ "window", "paused", "saveReminder", "reminderMinutes", "savingAt", "lastSave" }) do
 		check(EverlookDBData[k] == nil, "data file holds " .. k)
 	end

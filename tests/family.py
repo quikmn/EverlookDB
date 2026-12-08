@@ -116,21 +116,65 @@ C_AddOns.DoesAddOnExist = function(n) return loaded[n] or false end''' % ", ".jo
     return problems, seen, skipped
 
 
+# Moving is the family's own (EverlookUI 30: UI.Movable / UI.Sizable): no window of ours uses the game's mover, sizer
+# or clamping, which made windows jump. The files below hold on-screen pieces placed in an unlock mode (text areas,
+# bars, unit frame boxes, aura displays, the minimap), not windows: each puts itself back by its own layout after a
+# drag. Menus and tooltip-like hints that can't be dragged may stay clamped.
+GAME_MOVER_OK = {
+    "Whack": {"Display.lua", "Procs.lua"},
+    "LatticePartyRaidFrames": {"Mover.lua"},
+    "AuraCode": {"Engine.lua"},
+    "EverlookBar": {"Bars.lua", "Minimap.lua", "Unlock.lua", "PluginDrag.lua"},
+    "EverlookDBChat": {"ChatFrames.lua", "Placement.lua", "Memory.lua", "ChatTabs.lua"},
+    "EverlookDBQuests": {"Tracker.lua"},  # the quest tracker: put back by its top right corner after each drag
+}
+GAME_MOVER = re.compile(r"[:.]StartMoving\b|[:.]StartSizing\b")
+
+
+def mover_problems(folder: str, path: Path):
+    """Lines in an addon's own files (not its Libs) that start the game's mover or sizer."""
+    out = []
+    allowed = GAME_MOVER_OK.get(folder, set())
+    for f in sorted(path.rglob("*.lua")):
+        rel = f.relative_to(path).as_posix()
+        if rel.startswith(("Libs/", "tests/", "tools/", ".")) or f.name in allowed:
+            continue
+        for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            code = line.split("--", 1)[0]
+            if GAME_MOVER.search(code):
+                out.append(f"{rel}:{n}: the game's mover or sizer (use UI.Movable / UI.Sizable): {line.strip()[:90]}")
+    return out
+
+
 def main() -> int:
     wanted = sys.argv[1:] or list(FAMILY)
     failures = 0
+    # EverlookDB itself and the shared library first
+    own = mover_problems("EverlookDB", ROOT) + mover_problems("EverlookUI", LIB)
+    if own:
+        failures += 1
+        print("  FAIL EverlookDB / EverlookUI")
+        for p in own:
+            print(f"         {p}")
     for folder in wanted:
         path = Path(FAMILY.get(folder, folder))
         if not path.exists():
             print(f"  skip {folder}: not on this computer")
             continue
         if folder in OFFLINE_SKIP:
+            movers = mover_problems(folder, path)
+            if movers:
+                failures += 1
+                print(f"  FAIL {folder}")
+                for p in movers:
+                    print(f"         {p}")
             print(f"  skip {folder}: {OFFLINE_SKIP[folder]}")
             continue
         try:
             problems, seen, skipped = check(folder, path)
         except Exception as e:  # a crash in one addon's game doesn't stop the others
             problems, seen, skipped = [f"crashed: {e}"], [], []
+        problems = list(problems) + mover_problems(folder, path)
         for s in skipped:
             print(f"       (didn't load in the mock: {s})")
         if problems:
