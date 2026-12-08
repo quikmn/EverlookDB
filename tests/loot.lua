@@ -74,6 +74,24 @@ step("/edb loot opens the browser on a dungeon, its bosses and drops; search and
 	local boss = L.Search("vancleef", {}, 200)
 	check(#boss >= 5, "search by boss name: " .. #boss)
 	check(#L.Search("vancleef", { slot = "onehand" }, 200) < #boss, "slot filter doesn't narrow the search")
+	-- stats, kinds, dungeon nicknames, a level cap
+	local agi = L.Search("agility", {}, 500)
+	check(#agi > 5, "search by stat: " .. #agi)
+	for i = 2, #agi do
+		check((L.Item(agi[i - 1].row.id).stats.agi or 0) >= (L.Item(agi[i].row.id).stats.agi or 0), "stat search: most agility first")
+	end
+	for _, e in ipairs(L.Search("staff", {}, 500)) do
+		local it = L.Item(e.row.id)
+		check(it.cls == 2 and it.sub == 10, "a staff search found " .. it.name)
+	end
+	for _, e in ipairs(L.Search("dm", {}, 500)) do check(e.inst.name == "Deadmines", "dm found " .. e.inst.name) end
+	check(#L.Search("dm", {}, 500) >= #boss, "the dm nickname")
+	for _, e in ipairs(L.Search("ring <25", {}, 500)) do
+		local it = L.Item(e.row.id)
+		check(it.inv == 11 and it.req <= 25, "ring <25 found " .. it.name)
+	end
+	check(#L.Search("spell power", {}, 500) > 0, "two-word stat")
+	check(L.Describe(L.Item(agi[1].row.id)):find("Agi", 1, true), "the row shows the stats")
 	w.search:SetText("barb")
 	w.search:GetScript("OnTextChanged")(w.search)
 	check(w.itemsTitle:GetText():find("barb", 1, true), "search title: " .. tostring(w.itemsTitle:GetText()))

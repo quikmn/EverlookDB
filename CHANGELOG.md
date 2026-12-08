@@ -1,5 +1,9 @@
 # EverlookDB Collector
 
+## Unreleased
+- Dungeon loot: a much better search. Look up items by stat ("agility staff", "spell power ring": most of that stat first), by kind (staff, mail, ring, 2h, recipe), by dungeon nickname (sfk, brd, zf) and by level ("ring <25"). Each item shows its stats.
+- Fresh loot data, with more of what players saw drop.
+
 ## v0.12.0 (2026-12-05)
 - Now also records reputation changes, so EverlookDB can show how to gain each reputation: the faction, how much, and what gave it (a quest, a kill, an item you used). For Craftsman's Writs it also notes who takes each writ and where, how many you can hand in a day, and what the writ coin pouches and Sealed Writs hold.
 - Restart the game after this update (it adds a file). Until you do, it keeps recording as before.
