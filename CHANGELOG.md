@@ -1,6 +1,6 @@
 # EverlookDB Collector
 
-## Unreleased
+## v0.13.0 (2026-12-08)
 - Dungeon loot: a much better search. Look up items by stat ("agility staff", "spell power ring": most of that stat first), by kind (staff, mail, ring, 2h, recipe), by dungeon nickname (sfk, brd, zf) and by level ("ring <25"). Each item shows its stats.
 - Fresh loot data, with more of what players saw drop.
 
