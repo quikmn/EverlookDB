@@ -174,10 +174,17 @@ step("bare /edb opens the main EverlookDB window (dungeons); the gear and the sh
 	m.gear:GetScript("OnClick")(m.gear)
 	local f = EverlookDBOptionsWindow
 	check(f and f:IsShown() and f.navButtons and f.navButtons.privacy, "the gear didn't open the settings")
+	-- one window at a time: the settings take the home's place, with a back link
+	check(not m:IsShown() and f.eluiCameFrom == m, "the settings took the home's place")
+	check(f.eluiBack and f.eluiBack:IsShown(), "a back link in the settings")
 	f:Hide()
+	check(not m:IsShown(), "closing the settings doesn't bring the home back")
+	SlashCmdList.EVERLOOKDB("")
+	check(m:IsShown(), "/edb again")
 	m.sharing:GetScript("OnClick")(m.sharing)
-	check(f:IsShown(), "the sharing line didn't open the settings")
-	f:Hide()
+	check(f:IsShown() and not m:IsShown(), "the sharing line didn't open the settings")
+	f.eluiBack:GetScript("OnClick")(f.eluiBack)
+	check(m:IsShown() and not f:IsShown(), "Back: the home again")
 	SlashCmdList.EVERLOOKDB("")
 	check(not m:IsShown(), "bare /edb doesn't close it again")
 	SlashCmdList.EVERLOOKDB("settings")
@@ -223,6 +230,7 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	local first = labels()
 	check(first:find("^Dungeons,Auctions%[2d%],Whack,More from us %(%d+%)$") ~= nil, "nav: " .. first)
 	check(rows()[1].active, "Dungeons is lit")
+	eq(m:GetWidth(), 1130, "Dungeons: the wide window (three columns)")
 	-- an addon's page: one click
 	rows()[2]:GetScript("OnClick")(rows()[2])
 	eq(M.Current(), "addon", "the addon page")
@@ -230,6 +238,7 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	eq(view.title:GetText(), "Auctions", "its page")
 	eq(view.status:GetText(), "Alliance: 812 prices, 2 days old", "status line")
 	check(rows()[2].active and not rows()[1].active, "its row is lit")
+	eq(m:GetWidth(), 860, "an addon's page: a narrower window")
 	view.rows[1]:GetScript("OnClick")(view.rows[1])
 	eq(opened, "gold", "a row opens the addon's page")
 	-- Whack registered nothing: a page made from its slash
@@ -275,6 +284,21 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	EverlookDBSettings.main.page, EverlookDBSettings.main.folder, EverlookDBSettings.main.hidden = "dungeons", nil, nil
 	UI.homePages.EverlookDBAuctions = nil
 	C_AddOns = saved
+end)
+
+step("EverlookDB Quests' dungeon quests open here: the dungeon asked for, on its Quests", function()
+	local UI = LibStub("EverlookUI-1")
+	local inst = ns.LootData.instances[3]
+	check(UI.OpenHomeDungeon("the " .. inst.name:gsub("^The ", ""), "quests"), "the home takes it")
+	local m = EverlookDBMainWindow
+	check(m:IsShown() and ns.Main.Current() == "dungeons", "on Dungeons")
+	eq(EverlookDBSettings.loot.instance, inst.id, "the dungeon asked for")
+	local qp = ns.Loot.QuestPlan(inst)
+	if qp and qp.total > 0 then eq(EverlookDBSettings.loot.boss, "quests", "its Quests") end
+	check(UI.HomeDungeonsShown(), "Quests can tell the page is open")
+	check(UI.OpenHomeDungeon(nil, "quests"), "no name: the one shown")
+	check(UI.OpenHomeDungeon("no such place", "quests"), "an unknown name still opens Dungeons")
+	m:Hide()
 end)
 
 step("settings window: every section builds; the sharing switch; Escape closes", function()

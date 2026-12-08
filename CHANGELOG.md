@@ -1,5 +1,12 @@
 # EverlookDB
 
+## Unreleased
+- Each addon’s page in the EverlookDB window now has tabs across the top, and a tab shows that part of the addon right there in the window: Auctions’ gold and deals, Crafting’s guide and queue, your Quest log, your pet, your macros and more. No more windows piling up.
+- One window at a time: when one of our windows opens another, the new one takes the same spot, with a “‹ EverlookDB” link at the top to go back. Closing it just closes it.
+- Slimmer: a narrower list on the left and a narrower window on an addon’s page; it only grows when a page needs the room.
+- A dash of colour: each addon has its own colour on its icon, and the page you’re on is lit in gold.
+- EverlookDB Quests’ dungeon quests now open here, on the dungeon you asked for, at its Quests.
+
 ## v0.15.0 (2026-12-08)
 - The EverlookDB window is now home to all our addons. On the left, under Dungeons, “Your addons” lists the ones you have: click one for its page, with one-click shortcuts into it, a status line (like how fresh your auction prices are) and its settings.
 - “More from us” (folded away) lists the ones you don’t have, with a line on what each does and where to get it. Hide any you’re not interested in. One you’ve turned off gets a Turn on button.
