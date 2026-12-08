@@ -23,10 +23,12 @@ function Loot.Item(id)
   if it ~= nil then return it or nil end
   local s = D.items[id]
   if not s then itemCache[id] = false return nil end
-  local name, q, ilvl, inv, cls, sub, req, classes = s:match("^(.-)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)$")
+  local name, q, ilvl, inv, cls, sub, req, classes, st = s:match("^(.-)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|?(.*)$")
   if not name then itemCache[id] = false return nil end
   it = { id = id, name = name, q = tonumber(q), ilvl = tonumber(ilvl), inv = tonumber(inv), cls = tonumber(cls),
-    sub = tonumber(sub), req = tonumber(req), classes = tonumber(classes) }
+    sub = tonumber(sub), req = tonumber(req), classes = tonumber(classes), stats = {} }
+  -- its stats ("agi:12,sta:5"), for the search
+  for k, v in (st or ""):gmatch("([%a_]+):([%d%.]+)") do it.stats[k] = tonumber(v) end
   itemCache[id] = it
   return it
 end
@@ -134,7 +136,14 @@ function Loot.Describe(it)
   if it.cls == 4 and it.sub >= 1 and it.sub <= 4 and it.inv ~= 16 then parts[#parts + 1] = subName(it)
   elseif it.cls == 2 then parts[#parts + 1] = subName(it)
   elseif it.cls == 9 then parts[#parts + 1] = "Recipe" end
-  if it.ilvl > 0 and it.inv > 0 then parts[#parts + 1] = "item level " .. it.ilvl end
+  -- its stats ("+11 Str +3 Sta") say more than its item level; the item level only when it has none
+  local st = {}
+  for _, k in ipairs(Loot.STAT_ORDER) do
+    local v = it.stats and it.stats[k]
+    if v then st[#st + 1] = (k == "crit" or k == "hit") and ("+%s%% %s"):format(v, Loot.STAT_LABEL[k]) or ("+%s %s"):format(v, Loot.STAT_LABEL[k]) end
+  end
+  if #st > 0 then parts[#parts + 1] = table.concat(st, " ")
+  elseif it.ilvl > 0 and it.inv > 0 then parts[#parts + 1] = "item level " .. it.ilvl end
   if it.req > 1 then parts[#parts + 1] = "level " .. it.req end
   return table.concat(parts, "  \194\183  ")
 end
@@ -254,18 +263,99 @@ end
 
 local function lower(s) return (s or ""):lower() end
 
--- Search all loot: every word must be in the item's name, its boss or its dungeon. Best items first, at most `max`.
+-- What the search understands besides names: stats, what kind of item, and dungeon nicknames.
+local STAT_WORDS = {
+  str = "str", strength = "str", agi = "agi", agility = "agi", sta = "sta", stam = "sta", stamina = "sta",
+  int = "int", intellect = "int", spi = "spi", spirit = "spi", ap = "attack_power", sp = "spell_power",
+  spellpower = "spell_power", heal = "healing", healing = "healing", crit = "crit", hit = "hit", mp5 = "mp5",
+  def = "defense", defense = "defense", defence = "defense",
+}
+local STAT_PAIRS = { ["attack power"] = "attack_power", ["spell power"] = "spell_power", ["spell damage"] = "spell_power" }
+Loot.STAT_ORDER = { "str", "agi", "sta", "int", "spi", "attack_power", "spell_power", "healing", "crit", "hit", "mp5", "defense" }
+Loot.STAT_LABEL = { str = "Str", agi = "Agi", sta = "Sta", int = "Int", spi = "Spi", attack_power = "AP",
+  spell_power = "Spell power", healing = "Healing", crit = "Crit", hit = "Hit", mp5 = "Mp5", defense = "Def" }
+-- item class 2 (weapons) subclasses, class 4 (armor) subclasses, and slots (inventory types)
+local KIND_WORDS = {
+  axe = { w = { 0, 1 } }, axes = { w = { 0, 1 } }, mace = { w = { 4, 5 } }, maces = { w = { 4, 5 } },
+  sword = { w = { 7, 8 } }, swords = { w = { 7, 8 } }, staff = { w = { 10 } }, staves = { w = { 10 } },
+  polearm = { w = { 6 } }, polearms = { w = { 6 } }, dagger = { w = { 15 } }, daggers = { w = { 15 } },
+  fist = { w = { 13 } }, bow = { w = { 2 } }, bows = { w = { 2 } }, gun = { w = { 3 } }, guns = { w = { 3 } },
+  crossbow = { w = { 18 } }, wand = { w = { 19 } }, wands = { w = { 19 } }, thrown = { w = { 16 } },
+  cloth = { a = 1 }, leather = { a = 2 }, mail = { a = 3 }, plate = { a = 4 }, shield = { inv = { 14 } },
+  ["2h"] = { inv = { 17 } }, twohand = { inv = { 17 } }, ["two-hand"] = { inv = { 17 } },
+  ["1h"] = { inv = { 13, 21 } }, onehand = { inv = { 13, 21 } }, ["one-hand"] = { inv = { 13, 21 } },
+  offhand = { inv = { 14, 22, 23 } }, ["off-hand"] = { inv = { 14, 22, 23 } },
+  head = { inv = { 1 } }, helm = { inv = { 1 } }, neck = { inv = { 2 } }, amulet = { inv = { 2 } }, necklace = { inv = { 2 } },
+  shoulder = { inv = { 3 } }, shoulders = { inv = { 3 } }, back = { inv = { 16 } }, cloak = { inv = { 16 } }, cape = { inv = { 16 } },
+  chest = { inv = { 5, 20 } }, robe = { inv = { 20 } }, wrist = { inv = { 9 } }, bracers = { inv = { 9 } }, bracer = { inv = { 9 } },
+  hands = { inv = { 10 } }, gloves = { inv = { 10 } }, waist = { inv = { 6 } }, belt = { inv = { 6 } },
+  legs = { inv = { 7 } }, pants = { inv = { 7 } }, leggings = { inv = { 7 } }, feet = { inv = { 8 } }, boots = { inv = { 8 } },
+  ring = { inv = { 11 } }, rings = { inv = { 11 } }, finger = { inv = { 11 } }, trinket = { inv = { 12 } }, trinkets = { inv = { 12 } },
+  recipe = { cls = 9 }, recipes = { cls = 9 }, pattern = { cls = 9 }, plans = { cls = 9 }, formula = { cls = 9 },
+}
+-- dungeon nicknames: the start of the instance name they stand for
+local NICK = {
+  rfc = "ragefire", wc = "wailing", dm = "deadmines", vc = "deadmines", sfk = "shadowfang", bfd = "blackfathom",
+  stocks = "stormwind stockade", stockades = "stormwind stockade", gnomer = "gnomeregan", rfk = "razorfen kraul",
+  sm = "scarlet", gy = "scarlet monastery - grave", lib = "scarlet monastery - lib", arm = "scarlet monastery - arm",
+  cath = "scarlet monastery - cath", rfd = "razorfen downs", ulda = "uldaman", zf = "zul'farrak", mara = "maraudon",
+  st = "sunken", brd = "blackrock depths", lbrs = "lower blackrock", ubrs = "upper blackrock", dme = "dire maul (east",
+  dmw = "dire maul (west", dmn = "dire maul (north", scholo = "scholomance", strat = "stratholme", mc = "molten core",
+  ony = "onyxia", bwl = "blackwing", zg = "zul'gurub", aq20 = "ruins of ahn", aq40 = "temple of ahn", naxx = "naxxramas",
+  rol = "ruins of lordaeron", hot = "hall of thanes",
+}
+Loot.KIND_WORDS, Loot.NICK = KIND_WORDS, NICK
+
+-- A search as checks: stat words (agility, "spell power"), kinds (staff, mail, ring, 2h, recipe), a dungeon nickname
+-- (sfk, brd), a level cap ("<25" or "lvl 25": usable by then) and plain words (in the item's, boss's or dungeon's name).
+function Loot.ParseQuery(text)
+  local t = " " .. lower(text) .. " "
+  local p = { stats = {}, kinds = {}, words = {} }
+  for phrase, k in pairs(STAT_PAIRS) do
+    if t:find(" " .. phrase .. " ", 1, true) then p.stats[#p.stats + 1] = k; t = t:gsub(" " .. phrase:gsub("%p", "%%%0") .. " ", " ") end
+  end
+  t = t:gsub("[<]=?%s*(%d+)", function(n) p.maxReq = tonumber(n) return " " end)
+  t = t:gsub("lvl%s*(%d+)", function(n) p.maxReq = tonumber(n) return " " end)
+  t = t:gsub("level%s+(%d+)", function(n) p.maxReq = tonumber(n) return " " end)
+  for w in t:gmatch("%S+") do
+    local bare = w:gsub("^%+", "")
+    if STAT_WORDS[bare] then p.stats[#p.stats + 1] = STAT_WORDS[bare]
+    elseif KIND_WORDS[w] then p.kinds[#p.kinds + 1] = KIND_WORDS[w]
+    elseif NICK[w] then p.inst = NICK[w]
+    else p.words[#p.words + 1] = w end
+  end
+  return p
+end
+
+local function kindOk(it, k)
+  if k.cls then return it.cls == k.cls end
+  if k.a then return it.cls == 4 and it.sub == k.a and it.inv ~= 16 end
+  if k.w then
+    if it.cls ~= 2 then return false end
+    for _, s in ipairs(k.w) do if it.sub == s then return true end end
+    return false
+  end
+  for _, i in ipairs(k.inv or {}) do if it.inv == i then return true end end
+  return false
+end
+
+-- Search all loot. Best items first (the stat you asked for, highest first), at most `max`.
 function Loot.Search(text, f, max)
-  local words = {}
-  for w in lower(text):gmatch("%S+") do words[#words + 1] = w end
-  if #words == 0 then return {} end
+  local p = type(text) == "table" and text or Loot.ParseQuery(text)
+  if #p.words == 0 and #p.stats == 0 and #p.kinds == 0 and not p.inst and not p.maxReq then return {} end
   local out, seen = {}, {}
   for _, e in ipairs(Loot.All()) do
     local it = Loot.Item(e.row.id)
     if it and Loot.Passes(it, f) then
-      local hay = lower(it.name) .. " " .. lower(e.boss or "trash mobs") .. " " .. lower(e.inst.name)
       local ok = true
-      for _, w in ipairs(words) do if not hay:find(w, 1, true) then ok = false break end end
+      for _, s in ipairs(p.stats) do if not it.stats[s] then ok = false break end end
+      if ok then for _, k in ipairs(p.kinds) do if not kindOk(it, k) then ok = false break end end end
+      if ok and p.maxReq and (it.req or 0) > p.maxReq then ok = false end
+      if ok and p.inst and lower(e.inst.name):sub(1, #p.inst) ~= p.inst then ok = false end
+      if ok and #p.words > 0 then
+        local hay = lower(it.name) .. " " .. lower(e.boss or "trash mobs") .. " " .. lower(e.inst.name)
+        for _, w in ipairs(p.words) do if not hay:find(w, 1, true) then ok = false break end end
+      end
       local key = e.row.id .. ":" .. e.inst.id .. ":" .. (e.boss or "")
       if ok and not seen[key] then
         seen[key] = true
@@ -273,8 +363,17 @@ function Loot.Search(text, f, max)
       end
     end
   end
+  local function score(it)
+    local s = 0
+    for _, k in ipairs(p.stats) do s = s + (it.stats[k] or 0) end
+    return s
+  end
   table.sort(out, function(a, b)
     local x, y = Loot.Item(a.row.id), Loot.Item(b.row.id)
+    if #p.stats > 0 then
+      local sx, sy = score(x), score(y)
+      if sx ~= sy then return sx > sy end
+    end
     if x.q ~= y.q then return x.q > y.q end
     if x.ilvl ~= y.ilvl then return x.ilvl > y.ilvl end
     return x.name < y.name
@@ -536,7 +635,7 @@ local function refreshItems()
       local it = Loot.Item(e.row.id)
       itemRow(L, e.row, e.inst, e.boss, Loot.Describe(it), (e.boss or "Trash mobs") .. ", " .. e.inst.name)
     end
-    if #hits == 0 then L:Note("No drop matches. Try fewer words, or clear the filters above.") end
+    if #hits == 0 then L:Note("No drop matches. Try fewer words, or clear the filters above. You can search by stat (agility, spell power), kind (staff, mail, ring, 2h, recipe), dungeon (sfk, brd) and level (<25).") end
     L:End()
     return
   end
@@ -692,7 +791,7 @@ local function build()
   search:SetPoint("TOPLEFT", 18, -62)
   local hint = UI.Text(search, T.font, T.muted)
   hint:SetPoint("LEFT", 26, 0)
-  hint:SetText("Search all loot")
+  hint:SetText("Search loot: agility staff, sfk ring")
   local sIcon = search:CreateTexture(nil, "OVERLAY")
   sIcon:SetSize(12, 12)
   sIcon:SetPoint("LEFT", 8, 0)
