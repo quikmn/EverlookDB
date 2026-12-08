@@ -365,6 +365,9 @@ M.AddPage("addon", {
     return view
   end,
   show = function() if view and S().folder then view:ShowAddon(S().folder) end end,
+  -- Esc: what's drawn in the page gets a go first (an addon's own steps: a picker closes, a filter clears, an edit is
+  -- cancelled); only then does the window close
+  escape = function() return view and view.Escape and view:Escape() or false end,
 })
 M.View = function() return view end
 

@@ -323,8 +323,12 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	check(over, "a drawn tab has an Overview link")
 	over:GetScript("OnClick")(over)
 	check(view.hosted == nil and view.primary:IsShown(), "Overview: the list and the gold button")
-	-- Escape on the home closes it, whatever is drawn
+	-- Escape on the home: the drawn page's own step first (an addon's picker, filter, edit), then it closes
 	view.tabs[1]:GetScript("OnClick")(view.tabs[1])
+	local pickerOpen = true
+	happ.sections.a.escape = function() if pickerOpen then pickerOpen = false return true end end
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(m:IsShown() and pickerOpen == false and view.hosted, "Escape: the page's own step, /edb stays")
 	m:GetScript("OnKeyDown")(m, "ESCAPE")
 	check(not m:IsShown(), "Escape closes the home")
 	view:Release() -- (this mock doesn't run OnHide for what's inside a window that closes; the game does)

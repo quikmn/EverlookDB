@@ -1,5 +1,8 @@
 # EverlookDB
 
+## Unreleased
+- Esc inside an addon's page in this window now takes that page's own step back first, like closing a picker or clearing a filter, before the window closes.
+
 ## v0.17.7 (2026-12-08)
 - There is always a way back now. While a tab of one of your addons is open in this window, an Overview link at the top right takes you back to that addon's front page. Clicking the addon in the left column does the same.
 - Esc in a window that took this one's place, like the settings, brings you back here instead of closing everything. The back link at the top still works, and the X still closes.
