@@ -29,6 +29,9 @@ def main() -> int:
     import e2e
     sys.argv = sys.argv[:1]
     failures += e2e.main()
+    # every EverlookDB addon on this computer: its page in /edb, every tab, row, link and gold button shows something
+    import family
+    failures += family.main()
     return 1 if failures else 0
 
 

@@ -141,15 +141,16 @@ step("dungeon quests: Deadmines has a Quests entry with a count; its view lists 
 	EverlookDBSettings.loot.instance, EverlookDBSettings.loot.boss = dm.id, 0
 	L.Open()
 	local w = EverlookDBLootWindow
-	local qrow
-	for i = 1, w.bosses.used do
-		local r = w.bosses.rows[i]
-		if r.text:GetText() == "Quests" then qrow = r end
-	end
-	check(qrow and tonumber(qrow.right:GetText()) and tonumber(qrow.right:GetText()) >= 1, "no Quests entry with a count: " .. tostring(qrow and qrow.right:GetText()))
-	qrow:GetScript("OnClick")(qrow, "LeftButton")
+	-- the right pane's tabs: Loot | Quests (with how many to do now), the same tab strip as an addon's page in the home
+	local qtab = w.tabQuests
+	local count = tonumber(((qtab.value:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
+	check(qtab:IsShown() and qtab.label:GetText() == "Quests" and count and count >= 1, "no Quests tab with a count: " .. tostring(qtab.value:GetText()))
+	check(w.tabLoot.active and not qtab.active, "Loot is the lit tab")
+	for i = 1, w.bosses.used do check(w.bosses.rows[i].text:GetText() ~= "Quests", "Quests is a tab, not a boss row") end
+	qtab:GetScript("OnClick")(qtab, "LeftButton")
 	check(EverlookDBSettings.loot.boss == "quests", "Quests not chosen: " .. tostring(EverlookDBSettings.loot.boss))
-	check(w.itemsTitle:GetText() == "Deadmines: quests", "title: " .. tostring(w.itemsTitle:GetText()))
+	check(qtab.active and not w.tabLoot.active, "the Quests tab is lit")
+	check(w.itemsTitle:GetText() == "Deadmines", "title: " .. tostring(w.itemsTitle:GetText()))
 	check(w.itemsSub:GetText():find("^0 of %d+ done"), "sub: " .. tostring(w.itemsSub:GetText()))
 	local states, pin, giverLine = {}, nil, nil
 	for i = 1, w.items.used do
@@ -205,7 +206,10 @@ step("dungeon quests: Deadmines has a Quests entry with a count; its view lists 
 	-- choosing All loot leaves the quests view
 	EverlookDBSettings.loot.boss = 0
 	L.Refresh()
-	check(w.itemsTitle:GetText() ~= "Deadmines: quests", "still on quests")
+	check(w.tabLoot.active and not w.tabQuests.active, "still on quests")
+	w.tabQuests:GetScript("OnClick")(w.tabQuests, "LeftButton")
+	w.tabLoot:GetScript("OnClick")(w.tabLoot, "LeftButton")
+	check(EverlookDBSettings.loot.boss == 0 and w.tabLoot.active, "the Loot tab goes back to all loot")
 	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
 	unstubAll()
 	EverlookDBMainWindow:Hide()

@@ -785,7 +785,7 @@ end
 local function refreshQuests(inst)
   local L = win.items
   local p = Loot.QuestPlan(inst)
-  win.itemsTitle:SetText(inst.name .. ": quests")
+  win.itemsTitle:SetText(inst.name)
   if not p then
     win.itemsSub:SetText("")
     L:Note("No quests known for this one yet.")
@@ -812,10 +812,35 @@ local function refreshQuests(inst)
   end
 end
 
+-- The tabs over the right pane: Loot | Quests for the chosen dungeon (the same tab strip as an addon's page in the
+-- home). Quests shows only for a dungeon with quests on your side, with how many you can do something about now.
+local function paintTabs(inst, searching)
+  local qp = inst and Loot.QuestPlan(inst)
+  local onQuests = not searching and S().boss == "quests"
+  local lt, qt = win.tabLoot, win.tabQuests
+  lt.label:SetText("Loot")
+  lt:FitWidth()
+  lt:SetActive(not onQuests)
+  local has = qp and qp.total > 0
+  qt:SetShown(has and true or false)
+  if has then
+    qt.label:SetText("Quests")
+    qt.value:SetText(qp.open > 0 and ("|cff" .. string.format("%02x%02x%02x", math.floor(T.accent[1] * 255 + 0.5), math.floor(T.accent[2] * 255 + 0.5), math.floor(T.accent[3] * 255 + 0.5)) .. qp.open .. "|r")
+      or (qp.done == qp.total and "|cff62cf88done|r" or ""))
+    qt.desc = ("%d to pick up, finish or turn in now; %d of %d done."):format(qp.open, qp.done, qp.total)
+    qt:FitWidth()
+    qt:SetActive(onQuests)
+  end
+  win.itemsTitle:ClearAllPoints()
+  win.itemsTitle:SetPoint("LEFT", has and qt or lt, "RIGHT", 10, 1)
+  win.itemsTitle:SetPoint("RIGHT", win.itemsSub, "LEFT", -10, 0)
+end
+
 local function refreshItems()
   local L, f, s = win.items, filters(), S()
   L:Begin()
   local query = U.Trim(win.search:GetText() or "")
+  paintTabs(findInstance(s.instance) or D.instances[1], query ~= "")
   if query ~= "" then
     local hits, more = Loot.Search(query, f, 200)
     win.itemsTitle:SetText(("Search: %s"):format(query))
@@ -886,20 +911,6 @@ local function refreshBosses()
   local all = 0
   for _, b in ipairs(inst.bosses) do all = all + #Loot.BossRows(inst, b) end
   local trash = #Loot.BossRows(inst)
-  -- its quests first: how many you can pick up, finish or turn in now
-  local qp = Loot.QuestPlan(inst)
-  if qp and qp.total > 0 then
-    add("Quests", "quests", qp.open)
-    local r = L.rows[L.used]
-    if qp.open > 0 then r.right:SetTextColor(rgba(T.accent)) end
-    if qp.open == 0 and qp.done == qp.total then r.right:SetText("|cff62cf88done|r") end
-    r.onEnter = function(self)
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine("Quests for " .. inst.name, 1, 1, 1)
-      GameTooltip:AddLine(("%d to pick up, finish or turn in now; %d of %d done."):format(qp.open, qp.done, qp.total), 0.6, 0.62, 0.68, true)
-      GameTooltip:Show()
-    end
-  end
   add("All loot", 0, all + trash)
   for i, b in ipairs(inst.bosses) do add(b[1], i, #Loot.BossRows(inst, b)) end
   if trash > 0 then add("Trash mobs", -1, trash) end
@@ -1035,13 +1046,31 @@ local function build(body)
   local right = panel(win)
   right:SetPoint("TOPLEFT", mid, "TOPRIGHT", 8, 0)
   right:SetPoint("BOTTOMRIGHT", 0, bottom)
-  win.itemsTitle = UI.Text(right, T.fontTitle, T.text)
-  win.itemsTitle:SetPoint("TOPLEFT", 12, -10)
-  win.itemsTitle:SetPoint("RIGHT", -140, 0)
-  win.itemsTitle:SetWordWrap(false)
-  win.itemsSub = UI.Text(right, T.fontSmall, T.muted)
-  win.itemsSub:SetPoint("TOPRIGHT", -14, -12)
+  -- Loot | Quests tabs on top, then what's shown (muted) and its count on the right
+  local strip = UI.TabStrip(right, T)
+  strip:SetPoint("TOPLEFT", 4, -2)
+  strip:SetPoint("TOPRIGHT", -4, -2)
+  win.tabs = strip
+  win.tabLoot = UI.Tab(strip, T, function()
+    local s = S()
+    if s.boss == "quests" then s.boss = 0 end
+    refreshBosses(); refreshItems(); win.items:Top()
+  end)
+  win.tabLoot:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
+  win.tabQuests = UI.Tab(strip, T, function()
+    S().boss = "quests"
+    win.search:SetText("")
+    refreshBosses(); refreshItems(); win.items:Top()
+  end)
+  win.tabQuests:SetPoint("BOTTOMLEFT", win.tabLoot, "BOTTOMRIGHT", 0, 0)
+  win.itemsSub = UI.Text(strip, T.fontSmall, T.muted)
+  win.itemsSub:SetPoint("RIGHT", strip, "RIGHT", -10, 1)
   win.itemsSub:SetJustifyH("RIGHT")
+  win.itemsSub:SetWordWrap(false)
+  win.itemsTitle = UI.Text(strip, T.font, T.muted)
+  win.itemsTitle:SetPoint("LEFT", win.tabLoot, "RIGHT", 10, 1)
+  win.itemsTitle:SetPoint("RIGHT", win.itemsSub, "LEFT", -10, 0)
+  win.itemsTitle:SetWordWrap(false)
   local body = CreateFrame("Frame", nil, right)
   body.eluiTheme = T
   body:SetPoint("TOPLEFT", 4, -34)
