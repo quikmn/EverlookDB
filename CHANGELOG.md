@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.17.1 (2026-12-08)
 - Dungeons has a picture across the top: a party walking into a torch-lit dungeon at night. Your addons’ pages in this window show their own picture behind the title.
 
 ## v0.17.0 (2026-12-08)
