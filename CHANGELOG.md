@@ -1,5 +1,13 @@
 # EverlookDB
 
+## Unreleased
+- There is always a way back now. While a tab of one of your addons is open in this window, an Overview link at the top right takes you back to that addon's front page. Clicking the addon in the left column does the same.
+- Esc in a window that took this one's place, like the settings, brings you back here instead of closing everything. The back link at the top still works, and the X still closes.
+- Esc during a loot search ends the search and shows the dungeon you were on, instead of closing the window. The search box also has an x for that.
+- The Loot tab now leaves a search and shows the dungeon's loot.
+- Hid an addon under More from us? "Show hidden" in that list puts them back.
+- Drop-down lists close on Esc, also while you are typing in a search box, and "Click again" buttons let go on Esc.
+
 ## v0.17.6 (2026-12-08)
 - On smaller game windows, the window could grow as tall as the whole screen, and then every pull snapped it back to the top. It now always leaves room above and below, so it moves freely, and you can't resize it past the screen either.
 

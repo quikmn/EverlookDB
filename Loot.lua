@@ -836,6 +836,8 @@ local function paintTabs(inst, searching)
   win.itemsTitle:SetPoint("RIGHT", win.itemsSub, "LEFT", -10, 0)
 end
 
+local FOOT_TEXT = "Shift-click links an item, Ctrl-click tries it on. ~ marks an estimate."
+
 local function refreshItems()
   local L, f, s = win.items, filters(), S()
   L:Begin()
@@ -844,6 +846,7 @@ local function refreshItems()
   if query ~= "" then
     local hits, more = Loot.Search(query, f, 200)
     win.itemsTitle:SetText(("Search: %s"):format(query))
+    win.foot:SetText(FOOT_TEXT .. "  Esc or the x in the box: back to the dungeon.")
     win.itemsSub:SetText(#hits == 0 and "Nothing found" or (countText(#hits, more) .. " drops"))
     for _, e in ipairs(hits) do
       local it = Loot.Item(e.row.id)
@@ -853,6 +856,7 @@ local function refreshItems()
     L:End()
     return
   end
+  win.foot:SetText(FOOT_TEXT)
   local inst = findInstance(s.instance) or D.instances[1]
   local which = s.boss or 0
   if which == "quests" then refreshQuests(inst); L:End() return end
@@ -995,13 +999,35 @@ local function build(body)
   sIcon:SetSize(12, 12)
   sIcon:SetPoint("LEFT", 8, 0)
   if UI.SetIcon(sIcon, "search") then sIcon:SetVertexColor(rgba(T.muted)) end
-  search:SetTextInsets(26, 8, 0, 0)
+  search:SetTextInsets(26, 24, 0, 0)
+  -- the way out of a search, on screen: an x at the box's right end (Esc does the same)
+  local clearX = CreateFrame("Button", nil, search)
+  clearX:SetSize(22, 22)
+  clearX:SetPoint("RIGHT", -2, 0)
+  local cx = UI.Text(clearX, T.font, T.muted)
+  cx:SetPoint("CENTER")
+  cx:SetText("x")
+  clearX:SetScript("OnEnter", function(self)
+    cx:SetTextColor(rgba(T.text))
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Clear the search", 1, 1, 1)
+    GameTooltip:AddLine("Back to the dungeon you were on. Esc does the same.", 0.6, 0.62, 0.68, true)
+    GameTooltip:Show()
+  end)
+  clearX:SetScript("OnLeave", function() cx:SetTextColor(rgba(T.muted)); GameTooltip:Hide() end)
+  clearX:SetScript("OnClick", function() search:SetText("") end)
+  clearX:Hide()
+  win.searchClear = clearX
   search:SetScript("OnTextChanged", function(self)
-    hint:SetShown(self:GetText() == "")
+    local empty = self:GetText() == ""
+    hint:SetShown(empty)
+    clearX:SetShown(not empty)
     if win:IsShown() then refreshItems(); win.items:Top() end
   end)
   search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  -- Esc while typing: an open filter list closes first, then the search clears, then the box lets go
   search:SetScript("OnEscapePressed", function(self)
+    if UI.PopupEscape and UI.PopupEscape() then return end
     if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end
   end)
   win.search = search
@@ -1066,6 +1092,8 @@ local function build(body)
   win.tabLoot = UI.Tab(strip, T, function()
     local s = S()
     if s.boss == "quests" then s.boss = 0 end
+    -- from a search: the dungeon's loot (the tab goes somewhere, it never just sits there)
+    if win.search:GetText() ~= "" then win.search:SetText("") end
     refreshBosses(); refreshItems(); win.items:Top()
   end)
   win.tabLoot:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
@@ -1092,7 +1120,8 @@ local function build(body)
   -- how to click (the credit for the drop chances ForeverDB.net's players measured is in the window's footer)
   local foot = UI.Text(win, T.fontSmall, T.muted)
   foot:SetPoint("BOTTOMLEFT", 2, 2)
-  foot:SetText("Shift-click links an item, Ctrl-click tries it on. ~ marks an estimate.")
+  foot:SetText(FOOT_TEXT)
+  win.foot = foot
 
   win:SetScript("OnShow", function() Loot.Refresh() end)
   -- bags changed (the ticks) or items the game just loaded (names, icons): one redraw a moment later, not one each
@@ -1106,7 +1135,10 @@ local function build(body)
   -- quests accepted, finished and turned in: the Quests view follows
   win:RegisterEvent("QUEST_LOG_UPDATE")
   win:RegisterEvent("QUEST_TURNED_IN")
+  -- Esc on the window: a search ends first (back to the dungeon you were on), then the box lets go; only then does
+  -- the window close
   win.escape = function()
+    if search:GetText() ~= "" then search:SetText(""); search:ClearFocus() return true end
     if search:HasFocus() then search:ClearFocus() return true end
   end
   return win

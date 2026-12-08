@@ -116,6 +116,41 @@ local function click(what, fn, mayJustAct)
 	end
 	if not result and mayJustAct and home:IsShown() then result = "did its thing, page stays" end
 	if not result then bad(what .. ": nothing visible appeared") end
+	-- never hostage: whatever the click showed has a way back on screen, and it works
+	if result and result:find("^drawn inside") then
+		local over
+		for _, l in ipairs(view.links) do if l:IsShown() and l:GetText() == "Overview" then over = l end end
+		if not over then
+			bad(what .. ": drawn inside /edb without an Overview link back to the list")
+		else
+			local was = view.hosted
+			over:GetScript("OnClick")(over)
+			pcall(MOCK.RunTimers)
+			newErrors(what .. " (Overview)")
+			if view.hosted then bad(what .. ": Overview didn't go back to the list") end
+			if not (home:IsShown() and view:IsVisible()) then bad(what .. ": Overview closed /edb") end
+			if was and was.frame and (was.frame:IsShown() or was.frame.eluiHosted) then bad(what .. ": after Overview its window is still around") end
+			local anything = view.primary:IsShown() or view.strip:IsShown()
+			for _, r in ipairs(view.rows) do if r:IsShown() then anything = true end end
+			if not anything then bad(what .. ": Overview shows an empty page") end
+			result = result .. " (Overview: back to the list)"
+		end
+	elseif result and result:find("^in front") then
+		local w = frontShows(before)
+		if w and w.eluiCameFrom ~= home then
+			bad(what .. ": the window in front (" .. UI.WindowTitle(w) .. ") doesn't know the way back to /edb")
+		elseif w then
+			if not (w.eluiBack and w.eluiBack:IsVisible()) then bad(what .. ": no back link on " .. UI.WindowTitle(w)) end
+			UI.EscapeWindow(w) -- what Escape does on a window of ours
+			pcall(MOCK.RunTimers)
+			newErrors(what .. " (Escape)")
+			if w:IsShown() and not w.eluiHosted then bad(what .. ": Escape left " .. UI.WindowTitle(w) .. " open") end
+			if not (home:IsShown() and view:IsVisible() and view.folder == folder) then
+				bad(what .. ": Escape on " .. UI.WindowTitle(w) .. " didn't bring /edb back on this page")
+			end
+			result = result .. " (Escape: back to /edb)"
+		end
+	end
 	seen[#seen + 1] = what .. " -> " .. tostring(result)
 	-- back to this page in /edb, the way a player would come back
 	for w in pairs(UI.ShownWindows()) do
@@ -168,6 +203,36 @@ view:Paint()
 if view.primary:IsShown() then
 	local label = view.primary:GetText()
 	click("gold button " .. tostring(label), function() view.primary:GetScript("OnClick")(view.primary) end, true)
+end
+-- a click on the addon's own row in /edb's list goes back from a drawn tab to the addon's list
+if #(view.tabDefs or {}) > 0 then
+	view.tabs[1]:GetScript("OnClick")(view.tabs[1])
+	pcall(MOCK.RunTimers)
+	if home:IsShown() and view:IsVisible() and view.hosted then
+		local navRow
+		for _, b in ipairs(home.nav.rows or {}) do if b:IsShown() and b.key == folder then navRow = b end end
+		if not navRow then
+			bad("no row for the addon in /edb's list")
+		else
+			navRow:GetScript("OnClick")(navRow)
+			pcall(MOCK.RunTimers)
+			if view.hosted then bad("a click on the addon's row in /edb's list didn't go back to its list") end
+			if not (home:IsShown() and view:IsVisible() and view.folder == folder) then bad("that click left the addon's page") end
+			seen[#seen + 1] = "the addon's row in the list -> back to its list"
+		end
+	else
+		for w in pairs(UI.ShownWindows()) do
+			if w ~= home and w:GetParent() == UIParent and not w.eluiHosted then pcall(w.Hide, w) end
+		end
+		if not home:IsShown() then home:Show() end
+	end
+	newErrors("the addon's row")
+end
+-- Escape on /edb itself closes it
+if home:IsShown() and home:GetScript("OnKeyDown") then
+	home:GetScript("OnKeyDown")(home, "ESCAPE")
+	if home:IsShown() then home:GetScript("OnKeyDown")(home, "ESCAPE") end -- (the first may clear a search)
+	if home:IsShown() then bad("Escape doesn't close /edb") end
 end
 newErrors("the end")
 home:Hide()

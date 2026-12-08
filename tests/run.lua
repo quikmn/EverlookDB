@@ -288,6 +288,50 @@ step("the home: Dungeons, your addons with their pages, more from us folded; hid
 	check(not labels():find("Crafting", 1, true), "hidden: " .. labels())
 	eq(M.Current(), "dungeons", "back on Dungeons")
 	check(EverlookDBSettings.main.hidden.EverlookDBCrafting, "remembered")
+	-- never for good: "Show hidden (1)" under More from us puts it back
+	local undo
+	for _, b in ipairs(rows()) do if b.text:GetText() == "Show hidden (1)" then undo = b end end
+	check(undo, "a row to show hidden addons again: " .. labels())
+	undo:GetScript("OnClick")(undo)
+	check(labels():find("Crafting", 1, true), "it is listed again: " .. labels())
+	check(not labels():find("Show hidden", 1, true), "and the row is gone: " .. labels())
+	check(next(EverlookDBSettings.main.hidden) == nil, "nothing hidden any more")
+	-- a tab drawn in an addon's page: a click on the addon in the list goes back to its list
+	local happ = UI:NewApp({ name = "Hostage Test", addon = "HostageTest", settingsPanel = false })
+	happ:Section("a", "A", function(stack) UI.Note(stack, "a") end)
+	happ:Section("b", "B", function(stack) UI.Note(stack, "b") end)
+	UI.RegisterHomePage({ addon = "EverlookDBAuctions", status = function() return "x" end,
+		rows = { { label = "Page A", onClick = function() happ:Open("a") end }, { label = "Gold and income", onClick = function() opened = "gold" end } },
+		primary = { label = "Search prices", onClick = function() opened = "search" end } })
+	M.OpenAddon("EverlookDBAuctions")
+	check(view.hosted == nil and view.rows[1]:IsShown(), "the addon's list")
+	view.tabs[1]:GetScript("OnClick")(view.tabs[1])
+	check(view.hosted and view.hosted.app == happ, "a tab is drawn in the page")
+	eq(EverlookDBSettings.main.tabs.EverlookDBAuctions, "Page A", "the tab is remembered")
+	local arow
+	for _, b in ipairs(rows()) do if b.key == "EverlookDBAuctions" then arow = b end end
+	arow:GetScript("OnClick")(arow)
+	check(view.hosted == nil and view.rows[1]:IsShown() and view.primary:IsShown(), "the addon's row: back to its list")
+	eq(M.Current(), "addon", "still on the addon's page")
+	eq(EverlookDBSettings.main.tabs.EverlookDBAuctions, nil, "the list is what opens next time")
+	arow:GetScript("OnClick")(arow)
+	check(view.hosted == nil and view.rows[1]:IsShown(), "another click changes nothing")
+	-- the Overview link does the same
+	view.tabs[1]:GetScript("OnClick")(view.tabs[1])
+	local over
+	for _, l in ipairs(view.links) do if l:IsShown() and l:GetText() == "Overview" then over = l end end
+	check(over, "a drawn tab has an Overview link")
+	over:GetScript("OnClick")(over)
+	check(view.hosted == nil and view.primary:IsShown(), "Overview: the list and the gold button")
+	-- Escape on the home closes it, whatever is drawn
+	view.tabs[1]:GetScript("OnClick")(view.tabs[1])
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(not m:IsShown(), "Escape closes the home")
+	view:Release() -- (this mock doesn't run OnHide for what's inside a window that closes; the game does)
+	check(happ.hostIn == nil, "the page went back to its app")
+	for i = #UI.apps, 1, -1 do if UI.apps[i] == happ then table.remove(UI.apps, i) end end
+	EverlookDBSettings.main.tabs = nil
+	M.Open("dungeons")
 	-- the window opens on the last page
 	M.OpenAddon("EverlookDBAuctions")
 	m:Hide()

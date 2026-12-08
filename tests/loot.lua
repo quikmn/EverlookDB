@@ -103,6 +103,71 @@ step("/edb loot opens the browser on a dungeon, its bosses and drops; search and
 	EverlookDBMainWindow:Hide()
 end)
 
+step("never hostage in a search: Esc and the x in the box go back to the dungeon you were on; the Loot tab too", function()
+	local UI = LibStub("EverlookUI-1")
+	local function eq(a, b, what) if a ~= b then error((what or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end end
+	SlashCmdList.EVERLOOKDB("loot")
+	local w, m = EverlookDBLootWindow, EverlookDBMainWindow
+	local dm
+	for _, inst in ipairs(D.instances) do if inst.name == "Deadmines" then dm = inst end end
+	local s = EverlookDBSettings.loot
+	s.instance, s.boss = dm.id, #dm.bosses
+	w.search:SetText("")
+	w.search:GetScript("OnTextChanged")(w.search)
+	local bossTitle = w.itemsTitle:GetText()
+	eq(bossTitle, "Edwin VanCleef", "on the boss")
+	check(not w.searchClear:IsShown(), "no x in an empty box")
+	check(not w.foot:GetText():find("Esc", 1, true), "no Esc hint outside a search")
+	local function type_(text)
+		w.search:SetText(text)
+		w.search:GetScript("OnTextChanged")(w.search)
+	end
+	-- typed, then Enter (the box lets go): the results stay; Esc on the window ends the search, it doesn't close /edb
+	type_("ring")
+	w.search:GetScript("OnEnterPressed")(w.search)
+	check(w.itemsTitle:GetText():find("Search: ring", 1, true), "searching")
+	check(w.searchClear:IsShown(), "an x to clear the search")
+	check(w.foot:GetText():find("Esc", 1, true), "the way out is said on screen: " .. w.foot:GetText())
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(m:IsShown(), "Esc during a search doesn't close the window")
+	eq(w.search:GetText(), "", "it clears the search")
+	w.search:GetScript("OnTextChanged")(w.search) -- (the game runs this when the text changes)
+	eq(w.itemsTitle:GetText(), bossTitle, "back on the boss you were on")
+	eq(s.boss, #dm.bosses, "the boss chosen is untouched")
+	check(not w.searchClear:IsShown() and not w.foot:GetText():find("Esc", 1, true), "the x and the hint are gone")
+	-- the x
+	type_("ring")
+	w.searchClear:GetScript("OnClick")(w.searchClear)
+	eq(w.search:GetText(), "", "the x clears the search")
+	w.search:GetScript("OnTextChanged")(w.search)
+	eq(w.itemsTitle:GetText(), bossTitle, "the x: back on the boss")
+	-- Esc while typing: an open filter list first, then the text, then the focus
+	type_("ring")
+	local armor
+	UI.OpenPopup(w.mine, L.ARMORS, "any", function(v) armor = v end)
+	w.search:GetScript("OnEscapePressed")(w.search)
+	check(not UI.IsPopupShown() and w.search:GetText() == "ring", "Esc closes the open list and keeps the search")
+	w.search:GetScript("OnEscapePressed")(w.search)
+	eq(w.search:GetText(), "", "then it clears the search")
+	w.search:GetScript("OnTextChanged")(w.search)
+	eq(armor, nil, "nothing was picked")
+	-- a search started from the Quests view: clearing it goes back to the quests; the Loot tab goes to the loot
+	s.boss = "quests"
+	type_("ring")
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(m:IsShown() and w.search:GetText() == "", "Esc ends the search")
+	eq(s.boss, "quests", "and leaves you on the Quests view you were on") -- (not drawn here: the next step sets up its map)
+	type_("ring")
+	w.tabLoot:GetScript("OnClick")(w.tabLoot)
+	eq(w.search:GetText(), "", "the Loot tab leaves the search")
+	w.search:GetScript("OnTextChanged")(w.search)
+	check(s.boss == 0 and w.tabLoot.active and w.itemsTitle:GetText() == "Deadmines", "and shows the dungeon's loot: " .. tostring(w.itemsTitle:GetText()))
+	-- with nothing to leave, Esc closes the window
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(not m:IsShown(), "Esc closes /edb")
+	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
+end)
+
 step("dungeon quests: Deadmines has a Quests entry with a count; its view lists each quest's state, giver and a Map button", function()
 	local DQ, DD = ns.DungeonQuests, ns.DungeonData
 	check(DQ and DD and #DD.dungeons >= 30, "Dungeons.lua or DungeonQuests.lua not loaded")

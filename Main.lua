@@ -273,9 +273,26 @@ function M.RefreshNav()
       local page = UI.homePages[it.folder]
       local badge = page and page.badge and UI.HomeValue(page.badge) or nil
       row(it.folder, it.entry.short or it.folder, (page and page.icon) or it.entry.icon, badge and tostring(badge) or nil,
-        function() M.OpenAddon(it.folder) end, false, it.entry.what, UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
+        function()
+          -- a click on the addon you're already on: back from the tab that's drawn to its list
+          local v = M.View()
+          if isActive(it.folder) and v and v.ShowList and v:IsVisible() and v:ShowList() then return end
+          M.OpenAddon(it.folder)
+        end, false, it.entry.what, UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
     end
   end
+  -- the ones you hid with "Hide this" come back with one click
+  local _, all = UI.HomeLists({}, { [ADDON] = true })
+  local nHidden = #all - #more
+  local function hiddenRow()
+    local b = row(nil, "Show hidden (" .. nHidden .. ")", "refresh", nil, function()
+      S().hidden = {}
+      S().moreOpen = true
+      M.RefreshNav()
+    end, true, "Puts back the addons you hid with \"Hide this\".")
+    b.tipTitle = "Show hidden"
+  end
+  if #more == 0 and nHidden > 0 then y = y + 6; hiddenRow() end
   if #more > 0 then
     local open = S().moreOpen
     y = y + 6
@@ -290,6 +307,7 @@ function M.RefreshNav()
         row(it.folder, it.entry.short or it.folder, it.entry.icon, chip, function() M.OpenAddon(it.folder) end, true, it.entry.what,
           UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
       end
+      if nHidden > 0 then hiddenRow() end
     end
   end
   for i = r + 1, #(nav.rows or {}) do nav.rows[i]:Hide(); nav.rows[i].key = nil end
