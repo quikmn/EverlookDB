@@ -28,7 +28,7 @@ FAMILY = {
     "EverlookDBMail": "D:/Dev/EverlookDBMail",
     "EverlookDBChat": "D:/Dev/EverlookDBChat",
     "PlayerNotes": "D:/Dev/PlayerNotes",
-    "LatticePartyRaidFrames": "D:/Dev/Lattice",
+    "KhaliaRaidFrames": "D:/Dev/Lattice",
     "AuraCode": "D:/Dev/AuraCode",
 }
 
@@ -122,7 +122,7 @@ C_AddOns.DoesAddOnExist = function(n) return loaded[n] or false end''' % ", ".jo
 # drag. Menus and tooltip-like hints that can't be dragged may stay clamped.
 GAME_MOVER_OK = {
     "Whack": {"Display.lua", "Procs.lua"},
-    "LatticePartyRaidFrames": {"Mover.lua"},
+    "KhaliaRaidFrames": {"Mover.lua"},
     "AuraCode": {"Engine.lua"},
     "EverlookBar": {"Bars.lua", "Minimap.lua", "Unlock.lua", "PluginDrag.lua"},
     "EverlookDBChat": {"ChatFrames.lua", "Placement.lua", "Memory.lua", "ChatTabs.lua"},
