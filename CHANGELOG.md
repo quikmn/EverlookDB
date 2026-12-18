@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.18.0 (2026-12-18)
 - Dungeons: the box at the top left now finds a dungeon. Type a name, a nickname like sfk or brd, a level like 30, or "raid", and the list shows only those. Enter opens the first one.
 - Searching loot has its own box now, right over the loot. It still searches every dungeon by name, stat, kind, nickname and level.
 
