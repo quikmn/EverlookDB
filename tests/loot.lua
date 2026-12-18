@@ -311,3 +311,30 @@ step("loot tooltips: an item's tooltip says where it drops; the setting turns it
 	L.AddWhere(tip, 2589) -- Linen Cloth: drops everywhere, listed nowhere
 	check(#lines == 0, "a world drop got dungeon lines")
 end)
+
+step("two searches: the box over the dungeons finds a dungeon, the box over the loot searches the loot", function()
+	local function eq(a, b, what) if a ~= b then error((what or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end end
+	local function named(n) for _, inst in ipairs(D.instances) do if inst.name == n then return inst end end end
+	local sfk, dm = named("Shadowfang Keep"), named("Deadmines")
+	check(L.MatchInstance(sfk, "sfk") and not L.MatchInstance(dm, "sfk"), "the sfk nickname")
+	check(L.MatchInstance(sfk, "shadow") and L.MatchInstance(sfk, "") , "words in the name")
+	check(L.MatchInstance(sfk, tostring(sfk.min)) and not L.MatchInstance(sfk, "60"), "a level")
+	check(not L.MatchInstance(sfk, "raid"), "raid leaves dungeons out")
+	SlashCmdList.EVERLOOKDB("loot")
+	local w, m = EverlookDBLootWindow, EverlookDBMainWindow
+	local function type_(box, text) box:SetText(text); box:GetScript("OnTextChanged")(box) end
+	type_(w.search, "")
+	type_(w.find, "sfk")
+	check(w.find.clearX:IsShown(), "an x to clear the finder")
+	eq(w.search:GetText(), "", "the finder leaves the loot search alone")
+	w.find:GetScript("OnEnterPressed")(w.find)
+	eq(EverlookDBSettings.loot.instance, sfk.id, "Enter opens the first dungeon left")
+	eq(w.itemsTitle:GetText(), sfk.name, "its loot shows")
+	type_(w.find, "no such place")
+	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
+	-- Esc: the finder clears, then the window may close
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(m:IsShown(), "Esc with a dungeon search doesn't close the window")
+	eq(w.find:GetText(), "", "Esc clears the finder")
+	EverlookDBMainWindow:Hide()
+end)

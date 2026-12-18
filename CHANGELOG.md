@@ -1,5 +1,9 @@
 # EverlookDB
 
+## Unreleased
+- Dungeons: the box at the top left now finds a dungeon. Type a name, a nickname like sfk or brd, a level like 30, or "raid", and the list shows only those. Enter opens the first one.
+- Searching loot has its own box now, right over the loot. It still searches every dungeon by name, stat, kind, nickname and level.
+
 ## v0.17.10 (2026-12-08)
 - Windows no longer jump. Dragging or resizing the /edb window now simply follows your mouse: no snapping to an edge, no hopping around afterwards. Every other EverlookDB addon window moves the same way now.
 - If a window ever moves on its own again, type /edb debug moves. It shows what moved it, so we can fix it for good.

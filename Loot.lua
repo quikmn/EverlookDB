@@ -306,6 +306,28 @@ local NICK = {
 }
 Loot.KIND_WORDS, Loot.NICK = KIND_WORDS, NICK
 
+-- The dungeon finder over the list: a nickname (sfk, brd), a level (30: dungeons for level 30), "raid", or words
+-- in the name ("monastery lib").
+function Loot.MatchInstance(inst, text)
+  local t = lower(text):gsub("^%s+", ""):gsub("%s+$", "")
+  if t == "" then return true end
+  local name = lower(inst.name)
+  if NICK[t] then return name:sub(1, #NICK[t]) == NICK[t] end
+  for w in t:gmatch("%S+") do
+    local n = tonumber(w)
+    if n then
+      if not (inst.min > 0 and n >= inst.min and n <= inst.max) then return false end
+    elseif w == "raid" or w == "raids" then
+      if inst.kind ~= "r" then return false end
+    elseif w == "dungeon" or w == "dungeons" then
+      if inst.kind == "r" then return false end
+    elseif not name:find(w, 1, true) then
+      return false
+    end
+  end
+  return true
+end
+
 -- A search as checks: stat words (agility, "spell power"), kinds (staff, mail, ring, 2h, recipe), a dungeon nickname
 -- (sfk, brd), a level cap ("<25" or "lvl 25": usable by then) and plain words (in the item's, boss's or dungeon's name).
 function Loot.ParseQuery(text)
@@ -925,7 +947,11 @@ local function refreshInstances()
   local L, s = win.instances, S()
   L:Begin()
   local kind
+  local find = win.find:GetText() or ""
+  local shown = 0
   for _, inst in ipairs(D.instances) do
+    if Loot.MatchInstance(inst, find) then
+    shown = shown + 1
     if inst.kind ~= kind then
       kind = inst.kind
       L:Heading(kind == "r" and "Raids" or "Dungeons")
@@ -951,7 +977,9 @@ local function refreshInstances()
       win.search:SetText("")
       refreshInstances(); refreshBosses(); refreshItems(); win.items:Top(); win.bosses:Top()
     end
+    end
   end
+  if shown == 0 then L:Note("No dungeon by that name. Try a nickname (sfk, brd) or a level (30).") end
   L:End()
 end
 
@@ -989,54 +1017,76 @@ local function build(body)
     win.banner = banner
   end
 
-  -- search and filters
-  local search = UI.EditBox(win, 260, 26)
-  search:SetPoint("TOPLEFT", 2, -2 - bannerH)
-  local hint = UI.Text(search, T.font, T.muted)
-  hint:SetPoint("LEFT", 26, 0)
-  hint:SetText("Search loot: agility staff, sfk ring")
-  local sIcon = search:CreateTexture(nil, "OVERLAY")
-  sIcon:SetSize(12, 12)
-  sIcon:SetPoint("LEFT", 8, 0)
-  if UI.SetIcon(sIcon, "search") then sIcon:SetVertexColor(rgba(T.muted)) end
-  search:SetTextInsets(26, 24, 0, 0)
-  -- the way out of a search, on screen: an x at the box's right end (Esc does the same)
-  local clearX = CreateFrame("Button", nil, search)
-  clearX:SetSize(22, 22)
-  clearX:SetPoint("RIGHT", -2, 0)
-  local cx = UI.Text(clearX, T.font, T.muted)
-  cx:SetPoint("CENTER")
-  cx:SetText("x")
-  clearX:SetScript("OnEnter", function(self)
-    cx:SetTextColor(rgba(T.text))
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Clear the search", 1, 1, 1)
-    GameTooltip:AddLine("Back to the dungeon you were on. Esc does the same.", 0.6, 0.62, 0.68, true)
-    GameTooltip:Show()
+  -- A search box: a muted hint while empty, a magnifier, and an x at the right end that clears it (Esc does the same:
+  -- an open filter list closes first, then the text clears, then the box lets go).
+  local function searchBox(parent, width, hintText, xTitle, xText, onChange)
+    local box = UI.EditBox(parent, width, 26)
+    local hint = UI.Text(box, T.font, T.muted)
+    hint:SetPoint("LEFT", 26, 0)
+    hint:SetPoint("RIGHT", -24, 0)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(false)
+    hint:SetText(hintText)
+    local icon = box:CreateTexture(nil, "OVERLAY")
+    icon:SetSize(12, 12)
+    icon:SetPoint("LEFT", 8, 0)
+    if UI.SetIcon(icon, "search") then icon:SetVertexColor(rgba(T.muted)) end
+    box:SetTextInsets(26, 24, 0, 0)
+    local x = CreateFrame("Button", nil, box)
+    x:SetSize(22, 22)
+    x:SetPoint("RIGHT", -2, 0)
+    local cx = UI.Text(x, T.font, T.muted)
+    cx:SetPoint("CENTER")
+    cx:SetText("x")
+    x:SetScript("OnEnter", function(self)
+      cx:SetTextColor(rgba(T.text))
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(xTitle, 1, 1, 1)
+      GameTooltip:AddLine(xText, 0.6, 0.62, 0.68, true)
+      GameTooltip:Show()
+    end)
+    x:SetScript("OnLeave", function() cx:SetTextColor(rgba(T.muted)); GameTooltip:Hide() end)
+    x:SetScript("OnClick", function() box:SetText("") end)
+    x:Hide()
+    box.clearX = x
+    box:SetScript("OnTextChanged", function(self)
+      local empty = self:GetText() == ""
+      hint:SetShown(empty)
+      x:SetShown(not empty)
+      if win:IsShown() then onChange() end
+    end)
+    box:SetScript("OnEscapePressed", function(self)
+      if UI.PopupEscape and UI.PopupEscape() then return end
+      if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end
+    end)
+    return box
+  end
+
+  -- the dungeon finder, over the dungeon list: narrows the list; Enter opens the first one left
+  local find = searchBox(win, LEFT_W, "Find a dungeon: sfk, 30, raid", "Clear", "Shows every dungeon again. Esc does the same.",
+    function() refreshInstances(); win.instances:Top() end)
+  find:SetPoint("TOPLEFT", 0, -2 - bannerH)
+  find:SetScript("OnEnterPressed", function(self)
+    self:ClearFocus()
+    local text = self:GetText()
+    if text == "" then return end
+    for _, inst in ipairs(D.instances) do
+      if Loot.MatchInstance(inst, text) then
+        local s = S()
+        if s.instance ~= inst.id then s.instance, s.boss = inst.id, 0 end
+        win.search:SetText("")
+        refreshInstances(); refreshBosses(); refreshItems(); win.items:Top(); win.bosses:Top()
+        return
+      end
+    end
   end)
-  clearX:SetScript("OnLeave", function() cx:SetTextColor(rgba(T.muted)); GameTooltip:Hide() end)
-  clearX:SetScript("OnClick", function() search:SetText("") end)
-  clearX:Hide()
-  win.searchClear = clearX
-  search:SetScript("OnTextChanged", function(self)
-    local empty = self:GetText() == ""
-    hint:SetShown(empty)
-    clearX:SetShown(not empty)
-    if win:IsShown() then refreshItems(); win.items:Top() end
-  end)
-  search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  -- Esc while typing: an open filter list closes first, then the search clears, then the box lets go
-  search:SetScript("OnEscapePressed", function(self)
-    if UI.PopupEscape and UI.PopupEscape() then return end
-    if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end
-  end)
-  win.search = search
+  win.find = find
 
   local mine = UI.Button(win, "My class", function()
     S().mine = not S().mine
     refreshFilters(); refreshItems()
   end, 100)
-  mine:SetPoint("LEFT", search, "RIGHT", 10, 0)
+  mine:SetPoint("LEFT", find, "RIGHT", 8, 0)
   UI.Tooltip(mine, "My class", "Only what your class can wear and use: its armor type, weapons it can learn, and items made for it.")
   win.mine = mine
 
@@ -1057,11 +1107,12 @@ local function build(body)
   local clear = UI.Button(win, "Clear", function()
     local s = S()
     s.mine, s.slot, s.armor = nil, nil, nil
-    search:SetText("")
-    refreshFilters(); refreshItems()
+    win.search:SetText("")
+    find:SetText("")
+    refreshFilters(); refreshInstances(); refreshItems()
   end, 70)
   clear:SetPoint("LEFT", slotB, "RIGHT", 8, 0)
-  UI.Tooltip(clear, "Clear", "Clears the search and the filters.")
+  UI.Tooltip(clear, "Clear", "Clears both searches and the filters.")
 
   -- three columns: dungeons, bosses (and the dungeon's quests), items
   local top, bottom = -38 - bannerH, 20
@@ -1111,9 +1162,16 @@ local function build(body)
   win.itemsTitle:SetPoint("LEFT", win.tabLoot, "RIGHT", 10, 1)
   win.itemsTitle:SetPoint("RIGHT", win.itemsSub, "LEFT", -10, 0)
   win.itemsTitle:SetWordWrap(false)
+  -- the loot search, over the loot: all dungeons' drops by name, stat, kind, nickname and level
+  local search = searchBox(right, 200, "Search all loot: agility staff, sfk ring", "Clear the search",
+    "Back to the dungeon you were on. Esc does the same.", function() refreshItems(); win.items:Top() end)
+  search:SetPoint("TOPLEFT", 6, -36)
+  search:SetPoint("TOPRIGHT", -6, -36)
+  search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  win.search, win.searchClear = search, search.clearX
   local body = CreateFrame("Frame", nil, right)
   body.eluiTheme = T
-  body:SetPoint("TOPLEFT", 4, -34)
+  body:SetPoint("TOPLEFT", 4, -66)
   body:SetPoint("BOTTOMRIGHT", -4, 4)
   win.items = List(body)
 
@@ -1139,7 +1197,9 @@ local function build(body)
   -- the window close
   win.escape = function()
     if search:GetText() ~= "" then search:SetText(""); search:ClearFocus() return true end
+    if find:GetText() ~= "" then find:SetText(""); find:ClearFocus() return true end
     if search:HasFocus() then search:ClearFocus() return true end
+    if find:HasFocus() then find:ClearFocus() return true end
   end
   return win
 end
