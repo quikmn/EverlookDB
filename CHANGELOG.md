@@ -1,6 +1,6 @@
 # EverlookDB
 
-## Unreleased
+## v0.19.0 (2026-12-23)
 - Dungeons is one page now, with three tabs: Quests, Loot and Map. Before, the dungeon quests and maps were in the EverlookDB Quests addon and only the loot was here.
 - Quests lists everything to do for a dungeon as numbered steps in the order to do them, for your side, class and level: before you go, in the dungeon, and after the run. Click a step to see the quest: its goal, what it gives, who starts and takes it, and its chain. Map puts the spot on your world map. The steps tick off as you play.
 - Loot has the quest rewards too, as one more entry under the bosses. A yellow ! marks a boss one of your quests needs.
