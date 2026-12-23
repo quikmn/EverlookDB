@@ -38,6 +38,54 @@ local function scrub(t, depth, seen)
   return fixed
 end
 
+-- What each field of a row holds: "s" a text, "n" a number, "t" a table, "c" numbers by key, "p" spots
+-- ({ [map] = { ["x:y"] = times, n = cells } }). A field that holds something else goes, the rest of its row stays.
+local WANT = { s = "string", n = "number", t = "table", c = "table", p = "table" }
+local ROWS = {
+  npc = { name = "s", title = "s", type = "s", family = "s", class = "s", skin = "s", lo = "n", hi = "n", boss = "n",
+    p = "p", pa = "p", pf = "p", z = "c", zi = "c", hp = "c", lvl = "c", xp = "c", svc = "c", react = "c" },
+  obj = { name = "s", kind = "s", p = "p", zi = "c" },
+  loot = { m = "n", mn = "n", zi = "c" },
+  quest = { title = "s", from = "s", to = "s", fromAt = "s", toAt = "s", reward = "s", choice = "s", needs = "s",
+    currency = "s", objectives = "t", spots = "t", got = "t", xp = "c", level = "n", group = "n", money = "n", done = "n", offeredAt = "n" },
+  trainer = { t = "n" },
+  beast = { wk = "c", tame = "t", lore = "t" },
+  inst = { name = "s", type = "s", d = "c" },
+}
+local SOLD = { price = "n", stack = "n", limited = "n", max = "n", react = "n", cost = "s" }
+local TAUGHT = { c = "n", l = "n" }
+local HEALTH = { errors = "n", errs = "c", notes = "c", log = "t", guid = "c" }
+
+local function mendCounts(t)
+  local fixed = 0
+  for k, v in pairs(t) do if type(v) ~= "number" then t[k] = nil; fixed = fixed + 1 end end
+  return fixed
+end
+local function mendSpots(t)
+  local fixed = 0
+  for map, cells in pairs(t) do
+    if type(map) ~= "number" or type(cells) ~= "table" then
+      t[map] = nil; fixed = fixed + 1
+    else
+      fixed = fixed + mendCounts(cells)
+      local n = 0
+      for k in pairs(cells) do if k ~= "n" then n = n + 1 end end
+      if (cells.n or -1) < n then cells.n = n; fixed = fixed + 1 end
+    end
+  end
+  return fixed
+end
+local function mendRow(shape, row)
+  local fixed = 0
+  for field, kind in pairs(shape) do
+    local v = row[field]
+    if v ~= nil and type(v) ~= WANT[kind] then row[field] = nil; fixed = fixed + 1
+    elseif v ~= nil and kind == "c" then fixed = fixed + mendCounts(v)
+    elseif v ~= nil and kind == "p" then fixed = fixed + mendSpots(v) end
+  end
+  return fixed
+end
+
 -- Mend what would break the addon or the upload. -> rows or fields mended
 function Care.Repair(data)
   local fixed = 0
@@ -51,7 +99,14 @@ function Care.Repair(data)
   for _, name in ipairs({ "builds", "health", "inst" }) do
     if data[name] ~= nil and type(data[name]) ~= "table" then data[name] = nil; fixed = fixed + 1 end
   end
+  for id, i in pairs(data.inst or {}) do
+    if type(i) ~= "table" then data.inst[id] = nil; fixed = fixed + 1 end
+  end
+  if data.health then fixed = fixed + mendRow(HEALTH, data.health) end
   fixed = fixed + scrub(data, 0, {})
+  for name, shape in pairs(ROWS) do
+    for _, row in pairs(data[name] or {}) do fixed = fixed + mendRow(shape, row) end
+  end
   -- a loot row: n looted, i = { [item] = { times, quantity } }
   for key, rec in pairs(data.loot) do
     if type(rec.i) ~= "table" then rec.i = {}; fixed = fixed + 1 end
@@ -72,20 +127,59 @@ function Care.Repair(data)
     if rec.n < 1 and next(rec.i) == nil then data.loot[key] = nil end
   end
   for _, rec in pairs(data.npc) do
-    for _, f in ipairs({ "p", "pa", "z", "zi", "hp", "lvl", "xp", "svc", "react" }) do
-      if rec[f] ~= nil and type(rec[f]) ~= "table" then rec[f] = nil; fixed = fixed + 1 end
-    end
-    for _, f in ipairs({ "name", "title", "type", "family", "class", "skin" }) do
-      if rec[f] ~= nil and type(rec[f]) ~= "string" then rec[f] = nil; fixed = fixed + 1 end
-    end
-    if rec.lo and rec.hi and (type(rec.lo) ~= "number" or type(rec.hi) ~= "number" or rec.lo > rec.hi) then
+    if rec.lo and rec.hi and rec.lo > rec.hi then
       rec.lo, rec.hi = nil, nil; fixed = fixed + 1
     end
   end
   for _, v in pairs(data.vendor) do
     if type(v.i) ~= "table" then v.i = {}; fixed = fixed + 1 end
     for item, e in pairs(v.i) do
-      if type(e) ~= "table" then v.i[item] = nil; fixed = fixed + 1 end
+      if type(e) ~= "table" then v.i[item] = nil; fixed = fixed + 1 else fixed = fixed + mendRow(SOLD, e) end
+    end
+  end
+  for _, q in pairs(data.quest) do
+    for i, maps in pairs(q.spots or {}) do
+      if type(maps) ~= "table" then q.spots[i] = nil; fixed = fixed + 1 else fixed = fixed + mendSpots(maps) end
+    end
+    if q.got then
+      if type(q.got.n) ~= "number" then q.got = nil; fixed = fixed + 1
+      else
+        for _, kind in ipairs({ "c", "i" }) do
+          if q.got[kind] ~= nil and type(q.got[kind]) ~= "table" then q.got[kind] = nil; fixed = fixed + 1 end
+          for id, d in pairs(q.got[kind] or {}) do
+            if type(d) ~= "table" then q.got[kind][id] = nil; fixed = fixed + 1 else fixed = fixed + mendCounts(d) end
+          end
+        end
+      end
+    end
+  end
+  -- a tamed or lore-read beast: how often, and tables of counts (pas, the passive ones, holds only marks)
+  for _, b in pairs(data.beast) do
+    for _, f in ipairs({ "tame", "lore" }) do
+      for k, v in pairs(b[f] or {}) do
+        local want = (k == "n" or k == "none") and "number" or "table"
+        if type(v) ~= want then b[f][k] = nil; fixed = fixed + 1
+        elseif want == "table" and k ~= "pas" then fixed = fixed + mendCounts(v) end
+      end
+    end
+  end
+  -- reputation (Reputation.lua): counts by key, writ hand-ins per quest, opened pouches
+  if type(data.rep) == "table" then
+    local r = data.rep
+    fixed = fixed + mendRow({ g = "c", max = "c", daily = "c", writ = "t", open = "t" }, r)
+    for q, spots in pairs(r.writ or {}) do
+      if type(spots) ~= "table" then r.writ[q] = nil; fixed = fixed + 1 else fixed = fixed + mendCounts(spots) end
+    end
+    for item, o in pairs(r.open or {}) do
+      if type(o) ~= "table" then r.open[item] = nil; fixed = fixed + 1
+      else
+        fixed = fixed + mendRow({ n = "n", m = "n", mn = "n", i = "t", c = "t" }, o)
+        for _, kind in ipairs({ "i", "c" }) do
+          for id, e in pairs(o[kind] or {}) do
+            if type(e) ~= "table" or type(e[1]) ~= "number" or type(e[2]) ~= "number" then o[kind][id] = nil; fixed = fixed + 1 end
+          end
+        end
+      end
     end
   end
   -- where an item came from: got[item] = { [way] = times }
@@ -98,7 +192,7 @@ function Care.Repair(data)
   for _, t in pairs(data.trainer) do
     if type(t.s) ~= "table" then t.s = {}; fixed = fixed + 1 end
     for spell, e in pairs(t.s) do
-      if type(e) ~= "table" then t.s[spell] = nil; fixed = fixed + 1 end
+      if type(e) ~= "table" then t.s[spell] = nil; fixed = fixed + 1 else fixed = fixed + mendRow(TAUGHT, e) end
     end
   end
   -- `since` names this data file over time; without a sane one every upload would count as a new player
@@ -288,7 +382,30 @@ local STAGES = {
     end
     return did
   end,
-  -- 2: NPCs and nodes with many spots on one map: a 1% grid instead of 0.5%
+  -- 2: where a quest's objectives moved forward: the four busiest spots of each map
+  function(d)
+    local did = false
+    for _, q in pairs(d.quest) do
+      for _, maps in pairs(type(q.spots) == "table" and q.spots or {}) do
+        for map, cells in pairs(type(maps) == "table" and maps or {}) do
+          local keys = {}
+          for k in pairs(type(cells) == "table" and cells or {}) do if k ~= "n" then keys[#keys + 1] = k end end
+          if #keys > 4 then
+            table.sort(keys, function(a, b)
+              local x, y = tonumber(cells[a]) or 0, tonumber(cells[b]) or 0
+              if x ~= y then return x > y end
+              return tostring(a) < tostring(b)
+            end)
+            maps[map] = { n = 4 }
+            for i = 1, 4 do maps[map][keys[i]] = cells[keys[i]] end
+            did = true
+          end
+        end
+      end
+    end
+    return did
+  end,
+  -- 3: NPCs and nodes with many spots on one map: a 1% grid instead of 0.5%
   function(d)
     local did = false
     for _, name in ipairs({ "npc", "obj" }) do
@@ -304,7 +421,7 @@ local STAGES = {
     end
     return did
   end,
-  -- 3: health per level: the lowest and highest level seen are kept
+  -- 4: health per level: the lowest and highest level seen are kept
   function(d)
     local did = false
     for _, rec in pairs(d.npc) do
@@ -316,7 +433,7 @@ local STAGES = {
     end
     return did
   end,
-  -- 4: every map with more than a dozen spots: a 2% grid
+  -- 5: every map with more than a dozen spots: a 2% grid
   function(d)
     local did = false
     for _, name in ipairs({ "npc", "obj" }) do
@@ -330,7 +447,7 @@ local STAGES = {
     end
     return did
   end,
-  -- 5: items that arrived with nothing to explain them: the zone they arrived in goes
+  -- 6: items that arrived with nothing to explain them: the zone they arrived in goes
   function(d)
     local did = false
     for _, g in pairs(type(d.got) == "table" and d.got or {}) do
@@ -348,7 +465,8 @@ function Care.Compact(data, compactAt, target)
   if size < (compactAt or Care.COMPACT) then return size, 0 end
   local ran = 0
   for _, stage in ipairs(STAGES) do
-    if stage(data) then ran = ran + 1 end
+    local okStage, did = pcall(stage, data)  -- a stage that fails never keeps the next ones from running
+    if okStage and did then ran = ran + 1 end
     size = Care.Size(data)
     if size < (target or Care.TARGET) then break end
   end

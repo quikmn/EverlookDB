@@ -6,8 +6,9 @@
 --   inst     each dungeon or raid entered: its name, kind and difficulties (EverlookDB.com's dungeon pages use its map ID)
 --   trainers what each trainer teaches, for how much, from which level
 --   vendors  what each vendor sells, for how much, and whether stock is limited
---   quests   who starts and ends each quest, where, the lowest level it was offered at, objectives, rewards
---            (items, choices, currencies), XP, and what turning it in actually gave (currencies, items)
+--   quests   who starts and ends each quest, where (also the quests an NPC lists that you don't take), the lowest level
+--            it was offered at, objectives, where they moved forward (on a 1% grid), rewards (items, choices,
+--            currencies), XP, and what turning it in actually gave (currencies, items)
 --   beasts   (hunters, Beasts.lua) what a freshly tamed pet knows and what Beast Lore shows, by the beast's npc id
 --   got      how an item reached your bags when no loot window explains it: bought from which vendor, given by an
 --            NPC, given on taking a quest, made by a spell, made by using an item, sent by an NPC's mail, or nothing
@@ -188,18 +189,87 @@ local function itemID(link)
   return link and tonumber(link:match("item:(%d+)")) or nil
 end
 
+-- Some places have no zone map of their own (the barn over the Deadmines, the caves in front of Wailing Caverns or
+-- Maraudon): the game answers with the whole continent there. A continent is never noted as the place; the zone map is
+-- the one the player walked in from while they still stand on it (outlines overlap at zone borders), else the one the
+-- game has at that spot of the continent, unless a border is close: there it names the neighbour (Blackfathom's cave:
+-- Darkshore, Timbermaw Hold: Moonglade). Without either the place is unknown.
+local Z = { kind = {}, parent = {}, last = nil, near = { 0.0085, 0.0125 } }  -- near: 300 yards on either continent map
+Z.CONTINENTS = { [946] = true, [947] = true, [1414] = true, [1415] = true, [1463] = true, [1464] = true }
+function Z.api(name)
+  local f = type(C_Map) == "table" and C_Map[name]
+  return type(f) == "function" and f or nil
+end
+-- the world, a continent: not a place
+function Z.wide(map)
+  if Z.kind[map] == nil then
+    local info = Z.api("GetMapInfo") and safe(C_Map.GetMapInfo, map)
+    local kind = type(info) == "table" and num(info.mapType)
+    if not kind then return Z.CONTINENTS[map] == true end
+    Z.kind[map], Z.parent[map] = kind, num(info.parentMapID)
+  end
+  return Z.kind[map] <= 2  -- Enum.UIMapType: 0 Cosmic, 1 World, 2 Continent, 3 Zone, ...
+end
+-- the player's position on a map, 0..1 (nil when the game gives none)
+function Z.spot(map)
+  local pos = safe(C_Map.GetPlayerMapPosition, map, "player")
+  if not pos then return nil end
+  local x, y = safe(pos.GetXY, pos)
+  x, y = num(x), num(y)
+  if x and y and (x > 0 or y > 0) then return x, y end
+end
+-- a spot of a continent (0..1) on one of its zone maps, or nil when it isn't on that map
+function Z.convert(zone, wide, x, y)
+  local rect = Z.api("GetMapRectOnMap")
+  if not rect or Z.wide(zone) or (Z.parent[zone] and Z.parent[zone] ~= wide) then return nil end
+  local x1, x2, y1, y2 = safe(rect, zone, wide)
+  x1, x2, y1, y2 = num(x1), num(x2), num(y1), num(y2)
+  if not (x1 and x2 and y1 and y2 and x2 > x1 and y2 > y1) then return nil end
+  x, y = (x - x1) / (x2 - x1), (y - y1) / (y2 - y1)
+  if x > 0 and x < 1 and y > 0 and y < 1 then return x, y end
+end
+-- the zone the game has at a spot of a continent, or nil
+function Z.named(wide, x, y)
+  local at = Z.api("GetMapInfoAtPosition")
+  local info = at and safe(at, wide, x, y)
+  local zone = type(info) == "table" and num(info.mapID)
+  return zone and zone ~= wide and zone or nil
+end
+-- a spot of a continent -> zone map, x, y (0..1). prefer: zone maps to try first
+function Z.zoneAt(wide, x, y, prefer)
+  for _, zone in ipairs(prefer or {}) do
+    local zx, zy = Z.convert(zone, wide, x, y)
+    if zx then return zone, zx, zy end
+  end
+  local zone = Z.named(wide, x, y)
+  if not zone then return nil end
+  for i = -1, 1, 2 do
+    if (Z.named(wide, x + i * Z.near[1], y) or zone) ~= zone or (Z.named(wide, x, y + i * Z.near[2]) or zone) ~= zone then return nil end
+  end
+  local zx, zy = Z.convert(zone, wide, x, y)
+  if zx then return zone, zx, zy end
+end
+-- the player's zone map and position on it, 0..1
+function Z.here()
+  local map = num(safe(C_Map.GetBestMapForUnit, "player"))
+  if not map then return nil end
+  if not Z.wide(map) then
+    if Z.kind[map] == 3 then Z.last = map end
+    return map, Z.spot(map)
+  end
+  local _, itype = safe(GetInstanceInfo)
+  if itype and itype ~= "none" then return nil end  -- in a dungeon: the dungeon is the place (instanceMap)
+  local x, y = Z.spot(map)
+  if not x then return nil end
+  return Z.zoneAt(map, x, y, { Z.last })
+end
+ns.Place, ns.ZoneAt, ns.WideMap = Z.here, Z.zoneAt, Z.wide
+
 -- the player's zone map and position on it, as 0..1000 integers (nil inside most instances)
 local function where()
-  local map = safe(C_Map.GetBestMapForUnit, "player")
-  if not map then return nil end
-  local pos = safe(C_Map.GetPlayerMapPosition, map, "player")
-  if pos then
-    local x, y = safe(pos.GetXY, pos)
-    if x and y and (x > 0 or y > 0) then
-      return map, math.floor(x * 1000 + 0.5), math.floor(y * 1000 + 0.5)
-    end
-  end
-  return map
+  local map, x, y = Z.here()
+  if not x then return map end
+  return map, math.floor(x * 1000 + 0.5), math.floor(y * 1000 + 0.5)
 end
 
 -- Inside a dungeon or raid: its map ID (the one EverlookDB.com files dungeon pages under) and difficulty. The first
@@ -567,6 +637,12 @@ local function readUnit(unit, near, here, plate)
   return rec, id
 end
 
+-- The NPC whose window is open. One that can't be read never costs what its window says (quests, wares, services).
+local function readNpc()
+  local _, rec = G.run("unit", readUnit, "npc", true)
+  return rec or nil
+end
+
 -- Is the unit close enough that the player's position is a good stand-in for its position? true within about
 -- 10 yards, "close" within about 28, else false. Never in combat (the game restricts it there).
 local function isNear(unit)
@@ -603,7 +679,7 @@ local function scanNameplates()
     if not isSecret(unit) and unit == nil then unit = plate.UnitFrame and plate.UnitFrame.unit end
     if usable(unit) then  -- dungeon nameplates hand out secret tokens: those are skipped
       here = here or { where() }
-      readUnit(unit, isNear(unit), here, true)
+      G.run("plate", readUnit, unit, isNear(unit), here, true)  -- one that fails never hides the others
     end
   end
 end
@@ -668,6 +744,17 @@ function B.doesSomething(id, opens)
   if type(get) ~= "function" then return false end
   local name, spell = safe(get, id)
   return ok(name) ~= nil or ok(spell) ~= nil
+end
+-- the item in the bags that starts this quest -> id
+function B.questItem(qid)
+  local get, found = B.bagAPI("GetContainerItemQuestInfo"), nil
+  if not get then return nil end
+  B.eachSlot(function(bag, slot)
+    local info = safe(get, bag, slot)
+    if type(info) == "table" and num(info.questID) == qid then found = B.slotItem(bag, slot) end
+    return found ~= nil
+  end)
+  return found
 end
 -- the item the game has locked in your bags -> id, opens. wantLoot: only one that opens (a clam, a lockbox)
 function B.lockedInBags(wantLoot)
@@ -1101,7 +1188,7 @@ local function readVendor()
   if paused then return end
   local kind, id = parseGUID(UnitGUID("npc"))
   if kind ~= "u" then return end
-  local _ = readUnit("npc", true) or npcRecord(id)
+  local _ = readNpc() or npcRecord(id)
   local v = db.vendor[id]
   if type(v) ~= "table" then v = {}; db.vendor[id] = v end
   if type(v.i) ~= "table" then v.i = {} end
@@ -1192,14 +1279,58 @@ local function questRecord(qid)
   return q
 end
 
--- who is offering or taking the quest: an NPC, an object, or an item
-local function questParty(startItem)
-  if startItem and startItem ~= 0 then return "i:" .. startItem end
+-- who is offering or taking the quest: an NPC, an object, or an item (qid: offered, so an item may start it)
+local function questParty(startItem, qid)
+  startItem = num(startItem)
+  if startItem and startItem > 0 then return "i:" .. startItem end
   local kind, id = parseGUID(UnitGUID("npc"))
   if kind then
-    if kind == "u" then readUnit("npc", true) end
+    if kind == "u" then readNpc() end
     return kind .. ":" .. id
   end
+  -- the game names no start item here: it is the one in the bags that starts this quest
+  local item = qid and B.questItem(qid)
+  return item and "i:" .. item
+end
+
+-- Who gives (who, at = "from", "fromAt") or takes ("to", "toAt") a quest, and where. The spot is the player's, so it
+-- is only noted next to an NPC or object: a quest from an item or shared by a player has none.
+local Q = { had = {} }
+function Q.party(q, who, at, party)
+  if not party then return end
+  if q[who] ~= party then q[at] = nil end
+  q[who] = party
+  if party:sub(1, 2) == "i:" then return end
+  local map, x, y = where()
+  if map and x then q[at] = map .. ":" .. x .. ":" .. y end
+end
+
+-- The quests a talk window lists, also those the player never takes: the NPC or object gives the available ones and
+-- takes the active ones. What a quest's own window said is kept.
+function Q.gossip(party)
+  if paused or not party then return end
+  local lvl = num(UnitLevel("player"))
+  local function each(name, who, at)
+    local f = type(C_GossipInfo) == "table" and C_GossipInfo[name]
+    local list = type(f) == "function" and safe(f)
+    for i = 1, math.min(type(list) == "table" and #list or 0, 40) do
+      local info = list[i]
+      local qid = type(info) == "table" and num(info.questID)
+      local q = qid and qid > 0 and db.quest[qid] or {}
+      local lower = who == "from" and lvl and lvl < (q.offeredAt or 1000)
+      if qid and qid > 0 and (lower or not q[who]) then
+        q = questRecord(qid)
+        if not q[who] then Q.party(q, who, at, party) end
+        if lower then q.offeredAt = lvl end
+        local title = ok(info.title)
+        if not q.title and type(title) == "string" and title ~= "" then q.title = noName(title) end
+        local level = num(info.questLevel)
+        if level and level > 0 then q.level = q.level or level end
+      end
+    end
+  end
+  each("GetAvailableQuests", "from", "fromAt")
+  each("GetActiveQuests", "to", "toAt")
 end
 
 -- "id x count" of the items a quest window lists; the second result says some item was still loading
@@ -1290,9 +1421,7 @@ local function questDetail(startItem)
   if not qid or qid == 0 then return end
   local q = questRecord(qid)
   q.title = noName(ok(GetTitleText())) or q.title
-  q.from = questParty(startItem) or q.from
-  local map, x, y = where()
-  if map and x then q.fromAt = map .. ":" .. x .. ":" .. y end
+  Q.party(q, "from", "fromAt", questParty(startItem, qid))
   -- the lowest player level that was offered this quest approximates its required level
   local lvl = ok(UnitLevel("player"))
   if lvl then q.offeredAt = math.min(q.offeredAt or lvl, lvl) end
@@ -1309,6 +1438,17 @@ local function goodLines(list)
 end
 ns.GoodLines = goodLines
 
+-- how far each objective is, from the quest log's list -> { [index] = { n =, type = } }, or nil
+function Q.counts(objectives)
+  if type(objectives) ~= "table" then return nil end
+  local out = {}
+  for i, o in ipairs(objectives) do
+    local n = type(o) == "table" and num(o.numFulfilled)
+    if n then out[i] = { n = n, type = ok(o.type) } end
+  end
+  return out
+end
+
 -- try: nil for the event itself; 1.. for the looks after it while an objective was still loading
 local OBJECTIVE_WAITS = { 1, 3, 8 }
 local function questAccepted(qid, try)
@@ -1323,6 +1463,7 @@ local function questAccepted(qid, try)
     q.group = num(info.suggestedGroup) or q.group
   end
   local objectives = safe(C_QuestLog.GetQuestObjectives, qid)
+  Q.had[qid] = Q.counts(objectives)
   if type(objectives) == "table" and #objectives > 0 then
     local out, loading = {}, false
     for _, o in ipairs(objectives) do
@@ -1375,6 +1516,7 @@ local function questProgress()
   local q = questRecord(qid)
   -- repeatable hand-ins (bring 10 Linen Cloth) open here without a quest details window: the title too
   q.title = noName(ok(GetTitleText())) or q.title
+  Q.party(q, "to", "toAt", questParty())
   q.needs = links("required", safe(GetNumQuestItems)) or q.needs
 end
 
@@ -1384,9 +1526,7 @@ local function questComplete()
   if not qid or qid == 0 then return end
   local q = questRecord(qid)
   q.title = noName(ok(GetTitleText())) or q.title
-  q.to = questParty() or q.to
-  local map, x, y = where()
-  if map and x then q.toAt = map .. ":" .. x .. ":" .. y end
+  Q.party(q, "to", "toAt", questParty())
   if readRewards(q, qid) then
     C_Timer.After(0.5, G.wrap("timer:quest", function()
       if not paused and ok(GetQuestID()) == qid then readRewards(q, qid) end
@@ -1689,27 +1829,74 @@ end
 ns.ChatGain = chatGain
 
 ---------------------------------------------------------------------------------------------------
+-- Where a quest's objectives move forward: the player's spot on a 1% grid of the zone map, shaped like an NPC's spots
+--   q.spots = { [objective] = { [map] = { ["x:y"] = times, n = cells } } }   (in a dungeon only the dungeon's map ID)
+
+Q.CELLS, Q.MAPS, Q.OBJECTIVES = 12, 4, 20
+Q.NOWHERE = { reputation = true, log = true }  -- a standing to reach, the quest's own text: they have no place
+function Q.noteSpot(qid, i, map, x, y)
+  if not map or i > Q.OBJECTIVES then return end
+  local q = questRecord(qid)
+  q.spots = type(q.spots) == "table" and q.spots or {}
+  local maps = type(q.spots[i]) == "table" and q.spots[i] or {}
+  q.spots[i] = maps
+  local cells = maps[map]
+  if type(cells) ~= "table" then
+    local n = 0
+    for _ in pairs(maps) do n = n + 1 end
+    if n >= Q.MAPS then return end
+    cells = { n = 0 }; maps[map] = cells
+  end
+  if not x then cells.n = math.max(tonumber(cells.n) or 0, 1); return end
+  local key = math.floor(x / FAR.grid) * FAR.grid .. ":" .. math.floor(y / FAR.grid) * FAR.grid
+  if cells[key] then cells[key] = cells[key] + 1
+  elseif (tonumber(cells.n) or 0) < Q.CELLS then cells[key], cells.n = 1, (tonumber(cells.n) or 0) + 1 end
+end
+
+-- QUEST_WATCH_UPDATE comes around the time the quest log gets the new count: the spot is read now, the count a moment
+-- later.
+-- An item counts only when it was looted, not when it was bought, made or taken out of the mail.
+function Q.progress(qid)
+  qid = num(qid)
+  if paused or not qid or qid <= 0 or type(C_QuestLog) ~= "table" then return end
+  Q.had[qid] = Q.had[qid] or Q.counts(safe(C_QuestLog.GetQuestObjectives, qid))
+  local looting = lootOpen or GetTime() - lootClosedAt < 2
+  local map, x, y = where()
+  if not x then map = instanceMap() or map end
+  C_Timer.After(0.5, G.wrap("timer:progress", function()
+    local before, now = Q.had[qid], Q.counts(safe(C_QuestLog.GetQuestObjectives, qid))
+    Q.had[qid] = now or before
+    if paused or not before or not now then return end
+    for i, o in pairs(now) do
+      if before[i] and o.n > before[i].n and not Q.NOWHERE[o.type or ""] and (o.type ~= "item" or looting) then Q.noteSpot(qid, i, map, x, y) end
+    end
+  end))
+end
+
+---------------------------------------------------------------------------------------------------
 -- Services and trainers: what an NPC does when you talk to it
 
 local function service(name)
   if paused then return end
   local kind, id = parseGUID(UnitGUID("npc"))
   if kind ~= "u" then return end
-  local rec = readUnit("npc", true) or npcRecord(id)
+  local rec = readNpc() or npcRecord(id)
   rec.svc = rec.svc or {}
   if not rec.svc[name] then rec.svc[name] = 1; changes = changes + 1 end
   return id
 end
 
+-- -> how many the list shows
 local function readTrainer()
   local id = service("train")
-  if not id then return end
+  if not id then return 0 end
   local t = type(db.trainer[id]) == "table" and db.trainer[id] or {}
-  db.trainer[id] = t
   if type(t.s) ~= "table" then t.s = {} end
+  local shown = 0
   for i = 1, (num(safe(GetNumTrainerServices)) or 0) do
     local name, sub, kind = safe(GetTrainerServiceInfo, i)
     if name and kind ~= "header" then
+      shown = shown + 1
       local tip = C_TooltipInfo and C_TooltipInfo.GetTrainerService and safe(C_TooltipInfo.GetTrainerService, i)
       local spell = tip and ok(tip.id)
       local key = spell or (sub and sub ~= "" and (name .. " (" .. sub .. ")") or name)
@@ -1720,9 +1907,31 @@ local function readTrainer()
       e.l = num(safe(GetTrainerServiceLevelReq, i)) or e.l
     end
   end
+  if shown == 0 then return 0 end
+  db.trainer[id] = t
   t.t = time()
   changes = changes + 1
-  tally("trainers")
+  return shown
+end
+
+-- The list fills in a moment after the window opens. One that is still empty is looked at again twice, and a list whose
+-- length changes (it loaded late, or the player changed the window's filter) is read again. It can stay empty: the
+-- filter hides what the player already knows.
+local T = { WAITS = { 0.5, 1.5, 3 } }
+function T.look(try)
+  if T.waiting or not T.open or not T.WAITS[try] then return end
+  T.waiting = true
+  C_Timer.After(T.WAITS[try], G.wrap("timer:trainer", function()
+    T.waiting = false
+    if paused or not T.open then return end
+    T.n = num(safe(GetNumTrainerServices)) or 0
+    if readTrainer() == 0 then return T.look(try + 1) end
+    if not T.told then T.told = true; tally("trainers") end
+  end))
+end
+function T.show() T.open, T.waiting, T.told, T.n = true, false, false, nil; T.look(1) end
+function T.updated()
+  if T.open and T.n and (num(safe(GetNumTrainerServices)) or 0) ~= T.n then T.look(1) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1888,13 +2097,15 @@ local function beforeSave()
     pendingLoot = nil
     G.run("save:loot", finishLoot, p.read)
   end
+  local h = ns.health
+  if type(h) ~= "table" then return end
   G.run("save:care", function()
-    local h = ns.health
-    if type(h) ~= "table" then return end
     local size, stages = Care.Compact(db)
     if stages > 0 then G.count("compacted", stages) end
-    h.gaps = Care.Gaps(db)
     h.bytes = size
+  end)
+  G.run("save:gaps", function() h.gaps = Care.Gaps(db) end)
+  G.run("save:rec", function()
     -- what this file holds, by the addon's own count: the site compares it with what it could read
     local looted = 0
     for _, rec in pairs(db.loot) do looted = looted + (tonumber(rec.n) or 0) end
@@ -1945,10 +2156,14 @@ local handlers = {
     merchantOpen, lastCast, lastObjectName = false, nil, nil
     lootOpen, gossipNpc, mailOpen, tradeOpen, questOpen, lastUsed, lastAccepted = false, nil, false, false, nil, nil, nil
     B.lastLocked, B.castItem, B.deSnap, B.openedLater, B.lastGone, B.lastUnexplained = nil, nil, nil, nil, nil, nil
+    T.open = false
     ns.PlaceChanged()
-    C_Timer.After(5, G.wrap("timer:questlog", sweepQuestLog))
+    C_Timer.After(5, G.wrap("timer:questlog", function() Z.here(); sweepQuestLog() end))
   end,
-  ZONE_CHANGED_NEW_AREA = function() ns.PlaceChanged() end,
+  ZONE_CHANGED_NEW_AREA = function()
+    ns.PlaceChanged()
+    C_Timer.After(2, G.wrap("timer:zone", Z.here))  -- the zone map walked into, before a place without one
+  end,
   -- the game writes the file right after this (logout, reload, quit): that is the last save
   PLAYER_LOGOUT = function()
     if settings then settings.lastSave = time() end
@@ -1983,9 +2198,10 @@ local handlers = {
     vendorOpened()
   end,
   GOSSIP_SHOW = function()
-    readUnit("npc", true)
+    readNpc()
     local kind, id = parseGUID(UnitGUID("npc"))
     gossipNpc = kind == "u" and id or nil
+    Q.gossip(kind and kind .. ":" .. id)
   end,
   GOSSIP_CLOSED = function() gossipNpc = nil end,
   MAIL_SHOW = function() mailOpen = true end,
@@ -1993,7 +2209,10 @@ local handlers = {
   TRADE_SHOW = function() tradeOpen = true end,
   TRADE_CLOSED = function() tradeOpen = false end,
   QUEST_FINISHED = function() questOpen = nil end,
-  TRAINER_SHOW = function() C_Timer.After(0.5, G.wrap("timer:trainer", readTrainer)) end,   -- the list fills in a moment later
+  TRAINER_SHOW = T.show,
+  TRAINER_UPDATE = T.updated,
+  TRAINER_CLOSED = function() T.open = false end,
+  QUEST_WATCH_UPDATE = Q.progress,
   TAXIMAP_OPENED = function() service("taxi") end,
   BANKFRAME_OPENED = function() service("bank") end,
   AUCTION_HOUSE_SHOW = function() service("ah") end,

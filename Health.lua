@@ -63,7 +63,8 @@ function ns.HealthCheck(db, version)
   h.missing = #missing > 0 and missing or nil
   local realm = ns.safe(GetRealmName)
   h.realm = (type(realm) == "string" and realm ~= "") and "ok" or "empty"
-  h.guid = type(h.guid) == "table" and h.guid or { checked = 0, badFormat = 0, changed = 0 }
+  h.guid = type(h.guid) == "table" and h.guid or {}
+  for _, k in ipairs({ "checked", "badFormat", "changed" }) do h.guid[k] = tonumber(h.guid[k]) or 0 end
   h.errors = h.errors or 0
   local name, api = itemName(PROBE_ITEM)
   if not api then

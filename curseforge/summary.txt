@@ -1,1 +1,1 @@
-Shows what drops where in every dungeon and raid (/edb loot), and notes drops, vendors, NPC spots and quests while you play, with no names collected, to fill in everlookdb.com for everyone.
+Every dungeon and raid with its quests step by step, loot and map (/edb), and notes drops, vendors, NPC spots and quests while you play, with no names collected, to fill in everlookdb.com for everyone.

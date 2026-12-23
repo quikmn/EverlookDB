@@ -79,7 +79,7 @@
 -- StartMoving/StartSizing in every window of ours (see "Moving and resizing windows"): the window follows the mouse,
 -- is held by its top left corner and nothing else places it while it moves. "/x debug moves" prints the move log.
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 33
+local MAJOR, MINOR = "EverlookUI-1", 36
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -346,16 +346,17 @@ function U.RoundOutline(parent, radius, layer, sublevel)
 	return o
 end
 
--- A rounded box filled with `fill` inside a 1 px `border` of the same shape (a second box 1 px larger behind it),
--- covering `holder`. Returns fill, edge (both Round objects).
+-- A rounded box filled with `fill` inside a 1 px `border` of the same shape, covering `holder`. Returns fill, edge
+-- (both Round objects). The border is a 1 px outline drawn over the fill (EverlookUI 34): a fill 1 px inside a larger
+-- box behind it lost a side wherever the UI scale put the button between pixels (both snapped to the same pixel).
 function U.RoundBox(holder, radius, fill, border, layer, sublevel)
 	sublevel = sublevel or 0
-	local edge = U.Round(holder, radius, layer, sublevel)
+	local edge = U.RoundOutline(holder, radius, layer or "BACKGROUND", sublevel + 1)
 	edge:SetAllPoints(holder)
 	edge:SetVertexColor(rgba(border))
-	local inner = U.Round(holder, math.max(1, radius - 1), layer, sublevel + 1)
-	inner:SetPoint("TOPLEFT", holder, "TOPLEFT", 1, -1)
-	inner:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -1, 1)
+	-- the fill's corners as round as the outline's ring (4, 6 or 8), so no gap shows between them
+	local inner = U.Round(holder, edge.r, layer, sublevel)
+	inner:SetAllPoints(holder)
 	inner:SetVertexColor(rgba(fill))
 	return inner, edge
 end
@@ -2329,11 +2330,13 @@ function UI.TextArea(parent, width, height)
 	box:SetScript("OnCursorChanged", function(_, _, y, _, h)
 		y = -y
 		local top = scroll:GetVerticalScroll()
-		if y < top then want = y
-		elseif y + h > top + scroll:GetHeight() then want = y + h - scroll:GetHeight()
+		local to
+		if y < top then to = y
+		elseif y + h > top + scroll:GetHeight() then to = y + h - scroll:GetHeight()
 		else want = nil return end
-		setScroll(want)
-		if math.abs(scroll:GetVerticalScroll() - want) < 1 then want = nil end
+		want = to
+		setScroll(to) -- may run OnSizeChanged below, which clears want
+		if math.abs(scroll:GetVerticalScroll() - to) < 1 then want = nil end
 	end)
 	box:HookScript("OnSizeChanged", function()
 		update()
@@ -6572,6 +6575,9 @@ UI.Family = {
 	{ folder = "EverlookDBSummons", color = { 0.70, 0.56, 1.00 }, name = "EverlookDB Summons", short = "Summons", what = "warlock summons", icon = "globe",
 	  slash = "/esum", app = true,
 	  blurb = "Find a warlock to summon you and whisper them in one click. Warlocks: tell everyone where you summon to." },
+	{ folder = "EverlookDBLockouts", color = { 0.92, 0.52, 0.72 }, name = "EverlookDB Lockouts", short = "Lockouts", what = "dungeon runs per hour", icon = "clock",
+	  slash = "/elock", app = true,
+	  blurb = "How many times you entered each dungeon this hour, when the next run opens, a history of your runs, and your raid lockouts." },
 	{ folder = "EverlookPets", color = { 0.56, 0.80, 0.42 }, name = "EverlookDB Pets", short = "Pets", what = "hunter pets", icon = "paw",
 	  slash = "/epets", cf = true, app = true,
 	  blurb = "For hunters: what your pet knows, the best rank its level allows and where to learn it, and a bestiary of tameable beasts." },

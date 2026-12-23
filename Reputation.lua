@@ -193,7 +193,8 @@ end
 local function inCombat()
   return (InCombatLockdown and InCombatLockdown()) or ok(call(UnitAffectingCombat, "player")) == true
 end
-local function mapID() return type(C_Map) == "table" and num(call(C_Map.GetBestMapForUnit, "player")) or nil end
+-- your zone map and position on it (0..1); never a continent (EverlookDB.lua)
+local function place() if type(C_Map) == "table" then return ns.Place() end end
 
 -- -> cause, kind
 local function cause(at, fighting)
@@ -207,7 +208,7 @@ local function cause(at, fighting)
     e = nearest(recent.s, at)
     if e then return "s" .. e.id, "s" end
   end
-  return "u" .. (mapID() or 0), "u"
+  return "u" .. (place() or 0), "u"
 end
 
 -- creatures by unit token, read while the GUID can be read; the id is all that is kept (in memory)
@@ -362,13 +363,9 @@ local function writHandedIn(q)
   if not r then return end
   local npc = (writNpc and writNpc.q == q and GetTime() - writNpc.at < 120) and writNpc.id or npcOf("npc") or 0
   writNpc = nil
-  local map = mapID() or 0
-  local spot = npc .. ":" .. map
-  local pos = map > 0 and call(C_Map.GetPlayerMapPosition, map, "player")
-  local x, y
-  if type(pos) == "table" then x, y = call(pos.GetXY, pos) end
-  x, y = num(x), num(y)
-  if x and y and (x > 0 or y > 0) then spot = spot .. ":" .. math.floor(x * 100 + 0.5) .. ":" .. math.floor(y * 100 + 0.5) end
+  local map, x, y = place()
+  local spot = npc .. ":" .. (map or 0)
+  if x then spot = spot .. ":" .. math.floor(x * 100 + 0.5) .. ":" .. math.floor(y * 100 + 0.5) end
   if r.writ[q] or size(r.writ) < MAX_WRITS then
     r.writ[q] = type(r.writ[q]) == "table" and r.writ[q] or {}
     bump(r.writ[q], spot, MAX_SPOTS)

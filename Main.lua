@@ -199,7 +199,7 @@ local function navHead(nav, i)
   return h
 end
 
--- the lit row: Dungeons, or the addon shown on the right
+-- the lit row: Dungeons, Quests, or the addon shown on the right
 local function isActive(key)
   if key == "dungeons" then return current == "dungeons" end
   return current == "addon" and S().folder == key
@@ -256,20 +256,26 @@ function M.RefreshNav()
     fs:Show()
     y = y + 28
   end
+  local function addonRow(it, label)
+    local page = UI.homePages[it.folder]
+    local badge = page and page.badge and UI.HomeValue(page.badge) or nil
+    row(it.folder, label or it.entry.short or it.folder, (page and page.icon) or it.entry.icon, badge and tostring(badge) or nil,
+      function()
+        -- a click on the addon you're already on: back from the tab that's drawn to its list
+        local v = M.View()
+        if isActive(it.folder) and v and v.ShowList and v:IsVisible() and v:ShowList() then return end
+        M.OpenAddon(it.folder)
+      end, false, it.entry.what, UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
+  end
   row("dungeons", "Dungeons", "bag", nil, function() M.Open("dungeons") end)
-  if #yours > 0 then
+  -- your quest log goes with the dungeons: right under it, not among the addons
+  local others = {}
+  for _, it in ipairs(yours) do
+    if it.folder == "EverlookDBQuests" then addonRow(it, "Quests") else others[#others + 1] = it end
+  end
+  if #others > 0 then
     head("YOUR ADDONS")
-    for _, it in ipairs(yours) do
-      local page = UI.homePages[it.folder]
-      local badge = page and page.badge and UI.HomeValue(page.badge) or nil
-      row(it.folder, it.entry.short or it.folder, (page and page.icon) or it.entry.icon, badge and tostring(badge) or nil,
-        function()
-          -- a click on the addon you're already on: back from the tab that's drawn to its list
-          local v = M.View()
-          if isActive(it.folder) and v and v.ShowList and v:IsVisible() and v:ShowList() then return end
-          M.OpenAddon(it.folder)
-        end, false, it.entry.what, UI.FamilyColor and UI.FamilyColor(it.folder, T) or nil)
-    end
+    for _, it in ipairs(others) do addonRow(it) end
   end
   -- the ones you hid with "Hide this" come back with one click
   local _, all = UI.HomeLists({}, { [ADDON] = true })

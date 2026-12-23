@@ -27,6 +27,7 @@ C_NamePlate = { GetNamePlates = function() return {} end }
 C_TooltipInfo = { GetUnit = function() return nil end }
 GetInstanceInfo = function() return "Elwynn", "none" end
 UnitFactionGroup = function() return "Alliance" end
+UnitLevel = function() return 30 end
 CORPSE_TOOLTIP = "Corpse of %s"
 UNITNAME_TITLE_COMPANION, UNITNAME_TITLE_PET = "%s's Companion", "%s's Pet"
 MOCK.reloads = 0
@@ -431,8 +432,12 @@ step("EverlookDB Quests' dungeon quests open here: the dungeon asked for, on its
 	local m = EverlookDBMainWindow
 	check(m:IsShown() and ns.Main.Current() == "dungeons", "on Dungeons")
 	eq(EverlookDBSettings.loot.instance, inst.id, "the dungeon asked for")
-	local qp = ns.Loot.QuestPlan(inst)
-	if qp and qp.total > 0 then eq(EverlookDBSettings.loot.boss, "quests", "its Quests") end
+	eq(EverlookDBSettings.loot.tab, "quests", "its Quests")
+	check(UI.OpenHomeDungeon("Deadmines", "map") and EverlookDBSettings.loot.tab == "map", "or another tab")
+	check(UI.OpenHomeDungeon("Deadmines") and EverlookDBSettings.loot.tab == "loot", "no tab named: its loot")
+	eq(UI.home.dungeonOf(166), "Deadmines", "the dungeon a quest is for")
+	eq(UI.home.dungeonOf(135), "Deadmines", "a step on the way to it too")
+	eq(UI.home.dungeonOf(7), nil, "nil for a quest that is for none")
 	check(UI.HomeDungeonsShown(), "Quests can tell the page is open")
 	check(UI.OpenHomeDungeon(nil, "quests"), "no name: the one shown")
 	check(UI.OpenHomeDungeon("no such place", "quests"), "an unknown name still opens Dungeons")
@@ -1678,9 +1683,27 @@ do
 	chunk()
 end
 
+-- Places, quest givers and takers, trainers (tests/places.lua)
+do
+	local chunk = assert(loadfile(ROOT .. "/tests/places.lua"))
+	setfenv(chunk, setmetatable({ step = step, check = check, stub = stub, unstubAll = unstubAll, tick = tick,
+		runTimers = runTimers, nearWorld = nearWorld, resetTrust = resetTrust, ns = ns },
+		{ __index = _G, __newindex = function(_, k, v) _G[k] = v end }))
+	chunk()
+end
+
 -- The dungeon loot browser (tests/loot.lua)
 do
 	local chunk = assert(loadfile(ROOT .. "/tests/loot.lua"))
+	setfenv(chunk, setmetatable({ step = step, check = check, stub = stub, unstubAll = unstubAll, ns = ns },
+		{ __index = _G, __newindex = function(_, k, v) _G[k] = v end }))
+	chunk()
+end
+
+-- The way through a dungeon's quests, its map and pins (tests/dungeons.lua)
+do
+	assert(loadfile(ROOT .. "/tests/zones.lua"))()
+	local chunk = assert(loadfile(ROOT .. "/tests/dungeons.lua"))
 	setfenv(chunk, setmetatable({ step = step, check = check, stub = stub, unstubAll = unstubAll, ns = ns },
 		{ __index = _G, __newindex = function(_, k, v) _G[k] = v end }))
 	chunk()

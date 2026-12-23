@@ -1,5 +1,20 @@
 # EverlookDB
 
+## Unreleased
+- Dungeons is one page now, with three tabs: Quests, Loot and Map. Before, the dungeon quests and maps were in the EverlookDB Quests addon and only the loot was here.
+- Quests lists everything to do for a dungeon as numbered steps in the order to do them, for your side, class and level: before you go, in the dungeon, and after the run. Click a step to see the quest: its goal, what it gives, who starts and takes it, and its chain. Map puts the spot on your world map. The steps tick off as you play.
+- Loot has the quest rewards too, as one more entry under the bosses. A yellow ! marks a boss one of your quests needs.
+- Map is the floor plan of the dungeon with its bosses, ways in and your quests. It also opens by itself on the world map while you're inside (Options > Dungeons turns that off).
+- One search box at the top left finds dungeons and loot. The Loot tab has its own box for that dungeon's loot.
+- With EverlookDB Lockouts installed, a dungeon shows how many runs you've had this hour.
+- /edb quests [dungeon] and /edb map [dungeon] open those tabs. /edb loot works as before.
+- If you have EverlookDB Quests, its page is in the list at the left, right under Dungeons.
+- Caves and buildings in front of a dungeon, like the barn in Moonbrook or the caves before Wailing Caverns and Maraudon: what you see there is now noted on the zone's map. Before, it was only noted as somewhere on the continent.
+- Quests: when you talk to an NPC or click a notice board, the quests it offers are noted too, also the ones you don't take. A quest that starts from an item now notes the item.
+- Quests: roughly where you stand when an objective moves forward is noted (a kill, a looted item, something you use), on a 1% grid of the zone map.
+- Trainers whose list loads slowly are read when it's there. Show what you already know in the trainer's window and those lines are noted too.
+- One damaged value in the saved data no longer stops anything else from being noted or shown.
+
 ## v0.18.0 (2026-12-18)
 - Dungeons: the box at the top left now finds a dungeon. Type a name, a nickname like sfk or brd, a level like 30, or "raid", and the list shows only those. Enter opens the first one.
 - Searching loot has its own box now, right over the loot. It still searches every dungeon by name, stat, kind, nickname and level.

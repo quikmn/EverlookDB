@@ -67,7 +67,7 @@ step("/edb loot opens the browser on a dungeon, its bosses and drops; search and
 	local dm
 	for i, inst in ipairs(D.instances) do if inst.name == "Deadmines" then dm = inst end end
 	check(dm, "no Deadmines")
-	EverlookDBSettings.loot.instance, EverlookDBSettings.loot.boss = dm.id, #dm.bosses
+	EverlookDBSettings.loot.instance, EverlookDBSettings.loot.boss, EverlookDBSettings.loot.tab = dm.id, #dm.bosses, "loot"
 	L.Refresh()
 	local hits = L.Search("cruel barb", {}, 50)
 	check(#hits >= 1 and hits[1].inst.name == "Deadmines" and hits[1].boss == "Edwin VanCleef", "search by item")
@@ -94,7 +94,12 @@ step("/edb loot opens the browser on a dungeon, its bosses and drops; search and
 	check(L.Describe(L.Item(agi[1].row.id)):find("Agi", 1, true), "the row shows the stats")
 	w.search:SetText("barb")
 	w.search:GetScript("OnTextChanged")(w.search)
-	check(w.itemsTitle:GetText():find("barb", 1, true), "search title: " .. tostring(w.itemsTitle:GetText()))
+	check(w.results:IsShown() and not w.page:IsShown(), "words that are no dungeon show as loot")
+	check(w.foundTitle:GetText():find("barb", 1, true) and w.found.used >= 1, "search title: " .. tostring(w.foundTitle:GetText()))
+	w.found.rows[1]:GetScript("OnClick")(w.found.rows[1], "LeftButton")
+	check(w.search:GetText() == "", "a click on an item found leaves the search")
+	w.search:GetScript("OnTextChanged")(w.search)
+	check(w.page:IsShown() and not w.results:IsShown() and w.tabLoot.active, "and opens its dungeon's loot")
 	SlashCmdList.EVERLOOKDB("loot")
 	check(not L.IsShown() and not EverlookDBMainWindow:IsShown(), "/edb loot doesn't close it again")
 	SlashCmdList.EVERLOOKDB("loot vancleef")
@@ -103,72 +108,68 @@ step("/edb loot opens the browser on a dungeon, its bosses and drops; search and
 	EverlookDBMainWindow:Hide()
 end)
 
-step("never hostage in a search: Esc and the x in the box go back to the dungeon you were on; the Loot tab too", function()
+step("never hostage in a search: Esc and the x in the box go back to the dungeon, the tab and the boss you were on", function()
 	local UI = LibStub("EverlookUI-1")
 	local function eq(a, b, what) if a ~= b then error((what or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end end
-	SlashCmdList.EVERLOOKDB("loot")
-	local w, m = EverlookDBLootWindow, EverlookDBMainWindow
 	local dm
 	for _, inst in ipairs(D.instances) do if inst.name == "Deadmines" then dm = inst end end
 	local s = EverlookDBSettings.loot
-	s.instance, s.boss = dm.id, #dm.bosses
-	w.search:SetText("")
-	w.search:GetScript("OnTextChanged")(w.search)
-	local bossTitle = w.itemsTitle:GetText()
-	eq(bossTitle, "Edwin VanCleef", "on the boss")
-	check(not w.searchClear:IsShown(), "no x in an empty box")
-	check(not w.foot:GetText():find("Esc", 1, true), "no Esc hint outside a search")
-	local function type_(text)
-		w.search:SetText(text)
-		w.search:GetScript("OnTextChanged")(w.search)
+	SlashCmdList.EVERLOOKDB("loot")
+	local w, m = EverlookDBLootWindow, EverlookDBMainWindow
+	s.instance, s.boss, s.tab = dm.id, #dm.bosses, "loot"
+	local function changed(box) box:GetScript("OnTextChanged")(box) end -- (the game runs this when the text changes)
+	local function type_(box, text) box:SetText(text); changed(box) end
+	local function home(what)
+		check(w.page:IsShown() and not w.results:IsShown(), what .. ": the dungeon is back")
+		eq(w.name:GetText(), "Deadmines", what .. ": the same dungeon")
+		check(w.tabLoot.active and s.tab == "loot" and s.boss == #dm.bosses, what .. ": its tab and boss too")
+		check(not w.search.clearX:IsShown(), what .. ": the x is gone")
 	end
+	type_(w.search, "")
+	home("nothing typed")
 	-- typed, then Enter (the box lets go): the results stay; Esc on the window ends the search, it doesn't close /edb
-	type_("ring")
+	type_(w.search, "ring")
 	w.search:GetScript("OnEnterPressed")(w.search)
-	check(w.itemsTitle:GetText():find("Search: ring", 1, true), "searching")
-	check(w.searchClear:IsShown(), "an x to clear the search")
-	check(w.foot:GetText():find("Esc", 1, true), "the way out is said on screen: " .. w.foot:GetText())
+	check(w.results:IsShown() and w.foundTitle:GetText():find("ring", 1, true), "searching")
+	check(w.search.clearX:IsShown(), "an x to clear the search")
 	m:GetScript("OnKeyDown")(m, "ESCAPE")
 	check(m:IsShown(), "Esc during a search doesn't close the window")
 	eq(w.search:GetText(), "", "it clears the search")
-	w.search:GetScript("OnTextChanged")(w.search) -- (the game runs this when the text changes)
-	eq(w.itemsTitle:GetText(), bossTitle, "back on the boss you were on")
-	eq(s.boss, #dm.bosses, "the boss chosen is untouched")
-	check(not w.searchClear:IsShown() and not w.foot:GetText():find("Esc", 1, true), "the x and the hint are gone")
+	changed(w.search)
+	home("Esc")
 	-- the x
-	type_("ring")
-	w.searchClear:GetScript("OnClick")(w.searchClear)
+	type_(w.search, "ring")
+	w.search.clearX:GetScript("OnClick")(w.search.clearX)
 	eq(w.search:GetText(), "", "the x clears the search")
-	w.search:GetScript("OnTextChanged")(w.search)
-	eq(w.itemsTitle:GetText(), bossTitle, "the x: back on the boss")
+	changed(w.search)
+	home("the x")
 	-- Esc while typing: an open filter list first, then the text, then the focus
-	type_("ring")
+	type_(w.search, "ring")
 	local armor
 	UI.OpenPopup(w.mine, L.ARMORS, "any", function(v) armor = v end)
 	w.search:GetScript("OnEscapePressed")(w.search)
 	check(not UI.IsPopupShown() and w.search:GetText() == "ring", "Esc closes the open list and keeps the search")
 	w.search:GetScript("OnEscapePressed")(w.search)
 	eq(w.search:GetText(), "", "then it clears the search")
-	w.search:GetScript("OnTextChanged")(w.search)
+	changed(w.search)
 	eq(armor, nil, "nothing was picked")
-	-- a search started from the Quests view: clearing it goes back to the quests; the Loot tab goes to the loot
-	s.boss = "quests"
-	type_("ring")
+	-- the search inside a dungeon's loot: fewer items, and Esc shows all of it again
+	s.boss = 0
+	L.Refresh()
+	local all = w.items.used
+	type_(w.within, "staff")
+	check(w.items.used < all and w.say:GetText():find("%d+ of %d+ items"), "the dungeon's own search narrows it: " .. w.say:GetText())
 	m:GetScript("OnKeyDown")(m, "ESCAPE")
-	check(m:IsShown() and w.search:GetText() == "", "Esc ends the search")
-	eq(s.boss, "quests", "and leaves you on the Quests view you were on") -- (not drawn here: the next step sets up its map)
-	type_("ring")
-	w.tabLoot:GetScript("OnClick")(w.tabLoot)
-	eq(w.search:GetText(), "", "the Loot tab leaves the search")
-	w.search:GetScript("OnTextChanged")(w.search)
-	check(s.boss == 0 and w.tabLoot.active and w.itemsTitle:GetText() == "Deadmines", "and shows the dungeon's loot: " .. tostring(w.itemsTitle:GetText()))
+	check(m:IsShown() and w.within:GetText() == "", "Esc clears that one too")
+	changed(w.within)
+	eq(w.items.used, all, "all of it again")
 	-- with nothing to leave, Esc closes the window
 	m:GetScript("OnKeyDown")(m, "ESCAPE")
 	check(not m:IsShown(), "Esc closes /edb")
 	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
 end)
 
-step("dungeon quests: Deadmines has a Quests entry with a count; its view lists each quest's state, giver and a Map button", function()
+step("dungeon quests: Deadmines' Quests tab lists the steps, the chosen quest with its rewards, and Map buttons", function()
 	local DQ, DD = ns.DungeonQuests, ns.DungeonData
 	check(DQ and DD and #DD.dungeons >= 30, "Dungeons.lua or DungeonQuests.lua not loaded")
 	local dm
@@ -196,86 +197,88 @@ step("dungeon quests: Deadmines has a Quests entry with a count; its view lists 
 	local t3, d3, n3 = DQ.Plan(d, all)
 	check(#t3 == 0 and d3 == n3, "all done")
 
-	-- in the window: the middle column has Quests with a count; choosing it fills the right pane
+	-- on the page: the Quests tab with how many to do now; its steps, the chosen quest and the Map buttons
 	stub("UnitLevel", function() return 20 end)
 	stub("UnitFactionGroup", function() return "Alliance" end)
 	local waypoint
 	stub("C_Map", setmetatable({ SetUserWaypoint = function(p) waypoint = p end, CanSetUserWaypointOnMap = function() return true end,
 		GetMapInfo = function(id) return { name = "Westfall", mapType = 3 } end }, { __index = C_Map }))
 	stub("UiMapPoint", { CreateFromCoordinates = function(map, x, y) return { map = map, x = x, y = y } end })
-	EverlookDBSettings.loot.instance, EverlookDBSettings.loot.boss = dm.id, 0
+	local s = EverlookDBSettings.loot
+	s.instance, s.boss, s.tab = dm.id, 0, "loot"
 	L.Open()
 	local w = EverlookDBLootWindow
-	-- the right pane's tabs: Loot | Quests (with how many to do now), the same tab strip as an addon's page in the home
+	local function plain(t) return ((t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 	local qtab = w.tabQuests
-	local count = tonumber(((qtab.value:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
+	local count = tonumber(plain(qtab.value:GetText()))
 	check(qtab:IsShown() and qtab.label:GetText() == "Quests" and count and count >= 1, "no Quests tab with a count: " .. tostring(qtab.value:GetText()))
-	check(w.tabLoot.active and not qtab.active, "Loot is the lit tab")
-	for i = 1, w.bosses.used do check(w.bosses.rows[i].text:GetText() ~= "Quests", "Quests is a tab, not a boss row") end
+	check(w.tabLoot.active and not qtab.active and w.lootPane:IsShown(), "Loot is the lit tab")
 	qtab:GetScript("OnClick")(qtab, "LeftButton")
-	check(EverlookDBSettings.loot.boss == "quests", "Quests not chosen: " .. tostring(EverlookDBSettings.loot.boss))
-	check(qtab.active and not w.tabLoot.active, "the Quests tab is lit")
-	check(w.itemsTitle:GetText() == "Deadmines", "title: " .. tostring(w.itemsTitle:GetText()))
-	check(w.itemsSub:GetText():find("^0 of %d+ done"), "sub: " .. tostring(w.itemsSub:GetText()))
-	local states, pin, giverLine = {}, nil, nil
-	for i = 1, w.items.used do
-		local r = w.items.rows[i]
-		if r.right:GetText() ~= "" then states[r.right:GetText()] = true end
-		if (r.sub:GetText() or ""):find("^from ") then giverLine = r.sub:GetText() end
-		if r.pin and r.pin:IsShown() and not pin then pin = r.pin end
+	check(s.tab == "quests" and qtab.active and not w.tabLoot.active, "the Quests tab is lit")
+	check(w.questPane:IsShown() and not w.lootPane:IsShown() and not w.mapPane:IsShown(), "only its pane shows")
+	check(w.name:GetText() == "Deadmines", "title: " .. tostring(w.name:GetText()))
+	check(w.say:GetText():find("^0 of %d+ quests done"), "say: " .. tostring(w.say:GetText()))
+	-- the steps: numbered, a tag that says what to do, the giver and the place, a Map button
+	local function steps() local out = {} for i = 1, w.steps.used do local r = w.steps.rows[i]; if r.steps and r.card:IsShown() then out[#out + 1] = r end end return out end
+	local tags, pin, giverLine = {}, nil, nil
+	for _, r in ipairs(steps()) do
+		tags[r.right:GetText() or ""] = true
+		if (r.sub:GetText() or ""):find(", Westfall %d") then giverLine = r.sub:GetText() end
+		if r.map and r.map:IsShown() and not pin then pin = r.map end
 	end
-	check(states["Pick up"], "no Pick up state")
-	check(giverLine and giverLine:find(", Westfall %d"), "no giver and where: " .. tostring(giverLine))
+	check(tags["Pick up"], "no Pick up step")
+	check(giverLine, "no giver and where: " .. tostring(steps()[1] and steps()[1].sub:GetText()))
 	check(pin, "no Map button")
 	pin:GetScript("OnClick")(pin)
 	check(waypoint and waypoint.map, "the Map button didn't pin")
-	-- a click on a quest card unfolds the whole quest under it; a second click folds it
-	local card
-	for i = 1, w.items.used do
-		local r = w.items.rows[i]
-		if r.right:GetText() == "Pick up" and not card then card = r end
+	-- a click on a step shows that quest on the right, with who starts it
+	local list = steps()
+	local pick = list[2]
+	pick:GetScript("OnClick")(pick, "LeftButton")
+	check(w.step == pick.steps.act .. ":" .. pick.steps.steps[1].id, "the clicked step is the chosen one")
+	local function detail() local out = {} for i = 1, w.detail.used do out[#out + 1] = plain(w.detail.rows[i].text:GetText()) end return table.concat(out, "\n") end
+	check(detail():find(DQ.Title(pick.steps.steps[1].id, pick.steps.steps[1].q), 1, true), "the quest on the right: " .. detail())
+	-- VanCleef's quest: what it gives, from the generated rewards
+	local vc = false
+	for _, r in ipairs(steps()) do
+		if r.steps.steps[1].id == 166 and r.steps.act == "inside" then r:GetScript("OnClick")(r, "LeftButton"); vc = true end
 	end
-	local before = w.items.used
-	card:GetScript("OnClick")(card, "LeftButton")
-	local detail
-	for i = 1, w.items.used do
-		local tx = w.items.rows[i].text:GetText() or ""
-		if tx:find("Starts", 1, true) or tx:find("What to do", 1, true) then detail = tx end
-	end
-	check(w.items.used == before + 1 and detail, "no unfolded quest: " .. tostring(detail))
-	for i = 1, w.items.used do
-		local r = w.items.rows[i]
-		if r.right:GetText() == "Pick up" then r:GetScript("OnClick")(r, "LeftButton") break end
-	end
-	check(w.items.used == before, "it didn't fold again")
-	-- a quest done and in your log: Turn in, to whom, a Map to them and a Show button
+	check(vc, "no step for The Defias Brotherhood inside")
+	check(detail():find("Pick one", 1, true) and detail():find("Staff of Westfall", 1, true), "its rewards: " .. detail())
+	-- the rewards are on the Loot tab too, and a search finds them
+	w.tabLoot:GetScript("OnClick")(w.tabLoot, "LeftButton")
+	s.boss = "rewards"
+	L.Refresh()
+	local reward
+	for i = 1, w.items.used do if (w.items.rows[i].text:GetText() or ""):find("Staff of Westfall", 1, true) then reward = w.items.rows[i] end end
+	check(reward, "Quest rewards has no Staff of Westfall")
+	local hits = L.Search("staff of westfall", {}, 10)
+	check(hits[1] and hits[1].quest == 166 and hits[1].inst == dm, "the search finds a quest reward")
+	-- (a click on a reward opens its quest)
+	reward:GetScript("OnClick")(reward, "LeftButton")
+	check(s.tab == "quests" and w.step and w.step:find(":166$"), "a click on a reward opens its quest: " .. tostring(w.step))
+	-- a quest done and in your log: Turn in, to whom, a Map to them
 	local QL = C_QuestLog
 	local readyId
-	for _, t in ipairs(todo) do if DD.quests[t.id].to then readyId = t.id break end end
+	for _, t in ipairs(todo) do if DD.quests[t.id].to and #t.finals == 0 then readyId = t.id break end end
+	readyId = readyId or todo[1].id
 	stub("C_QuestLog", setmetatable({ IsOnQuest = function(id) return id == readyId end,
 		GetLogIndexForQuestID = function(id) return id == readyId and 1 or nil end,
 		IsComplete = function(id) return id == readyId end, ReadyForTurnIn = function(id) return id == readyId end,
 		GetQuestObjectives = function() return {} end }, { __index = QL }))
-	L.Refresh()
+	qtab:GetScript("OnClick")(qtab, "LeftButton")
 	local turnIn
-	for i = 1, w.items.used do
-		local r = w.items.rows[i]
-		if r.right:GetText() == "Turn in" then turnIn = r end
-	end
-	check(turnIn, "no Turn in row for quest " .. tostring(readyId))
-	if turnIn then
-		check(turnIn.sub:GetText():find("Done: turn it in to ", 1, true), "turn-in line: " .. tostring(turnIn.sub:GetText()))
-		check(turnIn.show and turnIn.show:IsShown(), "no Show button")
-		check(turnIn.pin and turnIn.pin:IsShown(), "no Map to the turn-in")
-	end
-	-- choosing All loot leaves the quests view
-	EverlookDBSettings.loot.boss = 0
-	L.Refresh()
-	check(w.tabLoot.active and not w.tabQuests.active, "still on quests")
-	w.tabQuests:GetScript("OnClick")(w.tabQuests, "LeftButton")
-	w.tabLoot:GetScript("OnClick")(w.tabLoot, "LeftButton")
-	check(EverlookDBSettings.loot.boss == 0 and w.tabLoot.active, "the Loot tab goes back to all loot")
+	for _, r in ipairs(steps()) do if r.steps.act == "turnin" and r.right:GetText() == "Turn in" then turnIn = r end end
+	check(turnIn and turnIn.steps.steps[1].id == readyId, "no Turn in step for quest " .. tostring(readyId))
+	turnIn:GetScript("OnClick")(turnIn, "LeftButton")
+	local show
+	for i = 1, w.detail.used do local b = w.detail.rows[i].button; if b and b:IsShown() and b.id == readyId then show = b end end
+	check(show, "no Open in quest log button")
+	-- the Map tab: the inside, with the floor and its bosses
+	w.tabMap:GetScript("OnClick")(w.tabMap, "LeftButton")
+	check(s.tab == "map" and w.mapPane:IsShown() and not w.questPane:IsShown(), "the Map tab")
 	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
+	s.tab, s.boss = "loot", 0
 	unstubAll()
 	EverlookDBMainWindow:Hide()
 end)
@@ -312,7 +315,7 @@ step("loot tooltips: an item's tooltip says where it drops; the setting turns it
 	check(#lines == 0, "a world drop got dungeon lines")
 end)
 
-step("two searches: the box over the dungeons finds a dungeon, the box over the loot searches the loot", function()
+step("one search: a dungeon's name narrows the list, Enter opens it, and the same words can be shown as loot", function()
 	local function eq(a, b, what) if a ~= b then error((what or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end end
 	local function named(n) for _, inst in ipairs(D.instances) do if inst.name == n then return inst end end end
 	local sfk, dm = named("Shadowfang Keep"), named("Deadmines")
@@ -321,20 +324,42 @@ step("two searches: the box over the dungeons finds a dungeon, the box over the 
 	check(L.MatchInstance(sfk, tostring(sfk.min)) and not L.MatchInstance(sfk, "60"), "a level")
 	check(not L.MatchInstance(sfk, "raid"), "raid leaves dungeons out")
 	SlashCmdList.EVERLOOKDB("loot")
-	local w, m = EverlookDBLootWindow, EverlookDBMainWindow
-	local function type_(box, text) box:SetText(text); box:GetScript("OnTextChanged")(box) end
-	type_(w.search, "")
-	type_(w.find, "sfk")
-	check(w.find.clearX:IsShown(), "an x to clear the finder")
-	eq(w.search:GetText(), "", "the finder leaves the loot search alone")
-	w.find:GetScript("OnEnterPressed")(w.find)
+	local w = EverlookDBLootWindow
+	local function type_(text) w.search:SetText(text); w.search:GetScript("OnTextChanged")(w.search) end
+	type_("")
+	local all = w.instances.used
+	type_("sfk")
+	check(w.instances.used < all and w.page:IsShown(), "a dungeon's name narrows the list, the page stays")
+	local asLoot = w.instances.rows[1]
+	eq(asLoot.text:GetText(), "Loot with these words", "the same words as loot")
+	asLoot:GetScript("OnClick")(asLoot, "LeftButton")
+	check(w.results:IsShown() and w.found.used > 1, "its loot, as search results")
+	asLoot = w.instances.rows[1]
+	eq(asLoot.text:GetText(), "Back to the dungeon", "and back")
+	asLoot:GetScript("OnClick")(asLoot, "LeftButton")
+	check(w.page:IsShown(), "back on the dungeon")
+	w.search:GetScript("OnEnterPressed")(w.search)
 	eq(EverlookDBSettings.loot.instance, sfk.id, "Enter opens the first dungeon left")
-	eq(w.itemsTitle:GetText(), sfk.name, "its loot shows")
-	type_(w.find, "no such place")
+	eq(w.search:GetText(), "", "and ends the search")
+	eq(w.name:GetText(), sfk.name, "it shows")
+	type_("no such thing at all")
+	check(w.results:IsShown() and w.found.used == 1, "nothing found is said")
+	type_("")
 	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
-	-- Esc: the finder clears, then the window may close
-	m:GetScript("OnKeyDown")(m, "ESCAPE")
-	check(m:IsShown(), "Esc with a dungeon search doesn't close the window")
-	eq(w.find:GetText(), "", "Esc clears the finder")
 	EverlookDBMainWindow:Hide()
+end)
+
+step("quest rewards: every dungeon's rewards name items in the data and quests in Dungeons.lua", function()
+	local n, insts = 0, 0
+	for _, inst in ipairs(D.instances) do
+		local rows = L.Rewards(inst)
+		if #rows > 0 then insts = insts + 1 end
+		for _, r in ipairs(rows) do
+			n = n + 1
+			check(r.src == "q" and L.Item(r.id), "no item " .. tostring(r.id) .. " in " .. inst.name)
+			check(ns.DungeonData.quests[r.quest], "no quest " .. tostring(r.quest) .. " in " .. inst.name)
+			check(L.ChanceText(r) == "Reward" or L.ChanceText(r):find("^Pick 1 of %d+$"), "chance: " .. L.ChanceText(r))
+		end
+	end
+	check(insts >= 20 and n > 400, n .. " rewards in " .. insts .. " dungeons")
 end)

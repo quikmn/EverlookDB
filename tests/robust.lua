@@ -319,6 +319,160 @@ step("data file: damaged rows are mended at login instead of breaking the addon 
 	d.loot["u:4132"], d.npc[4131], d.trainer[4134] = nil, nil, nil
 end)
 
+-- a healthy row of every kind; id keeps them apart
+local function fullData(from, to)
+	local d = { format = 1, locale = "enUS", since = 1794560502, schema = ns.Care.SCHEMA, spotFormat = 2, builds = { ["1.60.1.71037"] = true },
+		npc = {}, loot = {}, obj = {}, vendor = {}, quest = {}, trainer = {}, beast = {}, got = {}, inst = {} }
+	for id = from, to do
+		local function spots() return { [1429] = { ["400:600"] = 2, ["405:600"] = 1, n = 2 } } end
+		d.npc[id] = { name = "Npc " .. id, title = "Guard", lo = 5, hi = 9, p = spots(), pa = spots(), pf = spots(), z = { [1429] = 1 }, zi = { [36] = 1 },
+			hp = { [5] = 100, [9] = 140 }, lvl = { [5] = 2 }, xp = { ["5:5"] = 80 }, svc = { train = 1 }, react = { Alliance = 5 }, class = "normal", type = "Humanoid" }
+		d.loot["u:" .. id] = { n = 4, i = { [2589] = { 2, 3 } }, m = 40, mn = 2, zi = { [36] = 1 } }
+		d.obj[id] = { name = "Chest " .. id, kind = "o", p = spots(), zi = { [36] = 1 } }
+		d.vendor[id] = { i = { [159] = { price = 25, stack = 5, limited = 1, max = 2, react = 5, cost = "item:1x2" } } }
+		d.quest[id] = { title = "Quest " .. id, objectives = { "monster|8|Boars slain" }, from = "u:1", to = "u:2", fromAt = "1429:1:1", toAt = "1429:2:2", level = 5,
+			group = 0, money = 100, done = 2, offeredAt = 4, reward = "159x1", choice = "159x1", needs = "159x1", currency = "3402x10", xp = { [5] = 100 },
+			got = { n = 2, c = { [3402] = { [10] = 2 } }, i = { [159] = { [1] = 2 } } }, spots = { [1] = spots() } }
+		d.trainer[id] = { t = 1794560502, s = { [133] = { c = 100, l = 6 } } }
+		d.beast[id] = { wk = { ["1.60.1.71037:2026-W47"] = 1 }, tame = { n = 1, lvl = { [5] = 1 }, pas = { [17253] = true } }, lore = { n = 1 } }
+		d.got[id] = { ["v:1"] = 2, ["?:1429"] = 1 }
+		d.inst[id] = { name = "Dungeon " .. id, type = "party", d = { [1] = 1 } }
+	end
+	return d
+end
+local function same(a, b)
+	if type(a) ~= type(b) then return false end
+	if type(a) ~= "table" then return a == b end
+	for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+	for k in pairs(b) do if a[k] == nil then return false end end
+	return true
+end
+
+step("data file: whole rows are left as they are, whatever they hold", function()
+	local d = fullData(1, 20)
+	check(ns.Care.Repair(d) == 0 and same(d, fullData(1, 20)), "a healthy file was mended")
+end)
+
+step("data file: one bad value in any place costs that value, never another row, and nothing throws", function()
+	resetTrust()
+	local keep = EverlookDBData
+	-- every place a value can be in a row, by path: one by one something else is put there
+	local junk = { "junk", -1, true, {}, math.huge }
+	local paths = {}
+	local function walk(t, path)
+		for k, v in pairs(t) do
+			local p = { unpack(path) }
+			p[#p + 1] = k
+			paths[#paths + 1] = p
+			if type(v) == "table" then walk(v, p) end
+		end
+	end
+	for _, name in ipairs({ "npc", "loot", "obj", "vendor", "quest", "trainer", "beast", "got", "inst" }) do
+		local row = fullData(1, 1)[name]
+		local key = next(row)
+		paths[#paths + 1] = { name, key }
+		walk(row[key], { name, key })
+	end
+	check(#paths > 100, "only " .. #paths .. " places")
+	-- what the addon does with a file at login, while playing and at logout
+	local function play(what)
+		MOCK.Fire("PLAYER_LOGIN"); runTimers(3)
+		local d = EverlookDBData
+		nearWorld({ "Creature-0-1-2-3-1-0000BB0001" })
+		tick(1)
+		stub("GetInstanceInfo", function() return "Dungeon", "party", 1, "", 5, 0, false, 1 end)
+		tick(1)
+		unstubAll()
+		lootWorld({ { guid = "Creature-0-1-2-3-1-" .. ("%010X"):format(MOCK.time), id = 2589 } })
+		MOCK.Fire("LOOT_READY"); MOCK.Fire("LOOT_OPENED"); MOCK.Fire("LOOT_CLOSED")
+		unstubAll()
+		stub("UnitLevel", function() return 5 end)
+		MOCK.Fire("QUEST_TURNED_IN", 1, 100, 5)
+		MOCK.Fire("CURRENCY_DISPLAY_UPDATE", 3402, 50, 10)
+		unstubAll()
+		MOCK.Fire("PLAYER_LOGOUT")
+		SlashCmdList.EVERLOOKDB("status")
+		local h = d.health
+		check((h.errors or 0) == 0, what .. " threw: " .. table.concat(h.log or {}, " / "))
+		check(h.gaps and h.rec and h.bytes, what .. ": the file's own counts are missing")
+		return d
+	end
+	local function try(path, bad)
+		local names = {}
+		for i, k in ipairs(path) do names[i] = tostring(k) end
+		local what = table.concat(names, ".") .. " = " .. tostring(type(bad) == "table" and "{}" or bad)
+		local d = fullData(1, 3)
+		local t = d
+		for i = 1, #path - 1 do t = t[path[i]] end
+		t[path[#path]] = type(bad) == "table" and {} or bad
+		EverlookDBData = d
+		resetTrust()
+		d = play(what)
+		local whole = fullData(1, 3)
+		for _, name in ipairs({ "npc", "obj", "vendor", "quest", "trainer", "beast", "got", "inst" }) do
+			for id = 2, 3 do check(same(whole[name][id], d[name][id]), what .. ": " .. name .. " " .. id .. " changed") end
+		end
+		for id = 2, 3 do check(same(whole.loot["u:" .. id], d.loot["u:" .. id]), what .. ": loot " .. id .. " changed") end
+	end
+	local wrong = {}
+	for _, path in ipairs(paths) do
+		for _, bad in ipairs(junk) do
+			local okTry, err = pcall(try, path, bad)
+			if not okTry then wrong[#wrong + 1] = tostring(err) end
+			unstubAll()
+		end
+	end
+	EverlookDBData = keep
+	MOCK.Fire("PLAYER_LOGIN"); MOCK.RunTimers()
+	check(ns.Data() == keep, "data not back")
+	freshHealth()
+	check(#wrong == 0, #wrong .. " of " .. #paths * #junk .. ":\n" .. table.concat(wrong, "\n", 1, math.min(#wrong, 25)))
+end)
+
+step("data file: damaged reputation counts go, the others stay", function()
+	local d = fullData(1, 1)
+	local function good() return { g = { ["72:25:q1:5::0"] = 3 }, max = { ["72:q"] = 3000 }, daily = { ["n:1"] = 1 },
+		writ = { [94212] = { ["1:1429:40:60"] = 2 } }, open = { [284583] = { n = 1, m = 5, mn = 1, i = { [159] = { 1, 2 } }, c = { [3402] = { 1, 10 } } } } } end
+	d.rep = good()
+	check(ns.Care.Repair(d) == 0 and same(d.rep, good()), "healthy reputation was mended")
+	d.rep.max["21:q"], d.rep.g["x"], d.rep.writ[94213], d.rep.open[284584], d.rep.open[284583].i[160] = "junk", {}, 5, "junk", { "x" }
+	check(ns.Care.Repair(d) == 5 and same(d.rep, good()), "damaged reputation")
+	d.rep = "junk"
+	check(ns.Care.Repair(d) == 0, "left to Reputation.lua, which starts it again")
+end)
+
+step("collecting: a unit that can't be read never hides the next one, nor what the NPC's window says", function()
+	resetTrust()
+	local h = freshHealth()
+	nearWorld({ "Creature-0-1-2-3-4135-0000BB0011", "Creature-0-1-2-3-4136-0000BB0012" })
+	stub("UnitClassification", function(u) if u ~= "nameplate2" then error("no") end return "normal" end)
+	EverlookDBData.npc[4136] = nil
+	tick(1)
+	check(EverlookDBData.npc[4136] and EverlookDBData.npc[4136].class == "normal", "the second nameplate was not read")
+	check(h.errs and h.errs.plate == 1, "not counted")
+	stub("UnitGUID", function(u) if u == "npc" then return "Creature-0-1-2-3-4135-0000BB0013" end end)
+	stub("UnitExists", function(u) return u == "npc" end)
+	stub("GetQuestID", function() return 95915 end)
+	stub("GetTitleText", function() return "Still Noted" end)
+	MOCK.Fire("QUEST_DETAIL")
+	MOCK.Fire("TAXIMAP_OPENED")
+	check(EverlookDBData.quest[95915].from == "u:4135" and EverlookDBData.quest[95915].title == "Still Noted", "the quest was lost")
+	check(EverlookDBData.npc[4135].svc.taxi == 1, "the service was lost")
+	unstubAll()
+	freshHealth()
+end)
+
+step("logout: a compaction that fails costs neither the gaps nor the row counts", function()
+	local h = freshHealth()
+	local real = ns.Care.Compact
+	ns.Care.Compact = function() error("no room") end
+	h.gaps, h.rec = nil, nil
+	MOCK.Fire("PLAYER_LOGOUT")
+	ns.Care.Compact = real
+	check(h.gaps and h.rec and h.errs["save:care"] == 1, "gaps or counts lost")
+	freshHealth()
+end)
+
 step("login: a step that fails is counted and the rest still runs", function()
 	local real = ns.HealthCheck
 	ns.HealthCheck = function() error("health is broken") end
@@ -423,6 +577,26 @@ step("size: a file near the upload limit gives up its finest detail, never a rec
 	-- the estimate is close to what the game writes (one line per value)
 	local small = { a = { [1] = "xy", b = 12 } }
 	check(math.abs(Care.Size(small) - #'T = {\r\n["a"] = {\r\n"xy", -- [1]\r\n["b"] = 12,\r\n},\r\n}\r\n') < 25, "size estimate: " .. Care.Size(small))
+end)
+
+step("size: where objectives moved forward gives way before an NPC's spots do, the busiest spots stay", function()
+	local Care = ns.Care
+	local data = { npc = {}, obj = {}, loot = {}, vendor = {}, quest = {}, trainer = {}, beast = {} }
+	local cells = { n = 0 }
+	for i = 0, 39 do cells[(i * 5) .. ":500"] = 1; cells.n = cells.n + 1 end
+	data.npc[1] = { name = "Npc", p = { [1429] = cells } }
+	for id = 1, 200 do
+		local spots = { n = 12 }
+		for i = 1, 12 do spots[(100 + i * 10) .. ":500"] = i end
+		data.quest[id] = { title = "Quest " .. id, spots = { [1] = { [1429] = spots, [36] = { n = 1 } }, [2] = { [1429] = { ["10:10"] = 1, n = 1 } } } }
+	end
+	local size = Care.Size(data)
+	local after, stages = Care.Compact(data, size - 1, size * 0.7)
+	check(stages == 1 and after < size * 0.7, "not smaller: " .. size .. " -> " .. after .. " in " .. stages)
+	local s = data.quest[7].spots
+	check(s[1][1429].n == 4 and s[1][1429]["220:500"] == 12 and s[1][1429]["190:500"] == 9 and s[1][1429]["180:500"] == nil, "not the busiest four")
+	check(s[1][36].n == 1 and s[2][1429]["10:10"] == 1 and data.quest[7].title == "Quest 7", "a short list or the quest itself was touched")
+	check(data.npc[1].p[1429] == cells and cells.n == 40, "the NPC's spots went first")
 end)
 
 step("status after a dungeon run: the dungeon, what was looted there, and what has no name or place yet", function()

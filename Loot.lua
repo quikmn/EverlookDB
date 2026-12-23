@@ -1,7 +1,7 @@
--- EverlookDB Collector: the dungeon loot browser (/edb loot). Pick a dungeon or raid, then a boss (or its trash), and
--- see what drops with how often; search all loot; filter by your class, armor type and slot. Data: LootData.lua,
--- written by Quarry's tools/loot_addon_data.py. Reads your bags only to tick what you already have; saves nothing
--- but the window's place and filters (EverlookDBSettings.loot).
+-- EverlookDB: what drops where in WoW Forever's dungeons and raids, and what their quests give: the data as rows, the
+-- class, armor and slot rules, the search, clicks on items, and "where does this drop" on item tooltips. The Dungeons
+-- page (DungeonPage.lua) draws it. Data: LootData.lua (Quarry's tools/loot_addon_data.py) and RewardData.lua (its
+-- tools/quest_reward_addon_data.py). Reads your bags only to tick what you already have.
 local ADDON, ns = ...
 local UI = LibStub("EverlookUI-1")
 local U = UI.Util
@@ -21,7 +21,7 @@ local itemCache = {}
 function Loot.Item(id)
   local it = itemCache[id]
   if it ~= nil then return it or nil end
-  local s = D.items[id]
+  local s = D.items[id] or (ns.RewardData and ns.RewardData.items[id])
   if not s then itemCache[id] = false return nil end
   local name, q, ilvl, inv, cls, sub, req, classes, st = s:match("^(.-)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|?(.*)$")
   if not name then itemCache[id] = false return nil end
@@ -63,7 +63,37 @@ end
 
 function Loot.Instances() return D.instances end
 
--- Every drop of every boss: { row, inst, boss name or nil (trash) }, built on first use.
+-- What an instance's quests give, for your side and class: rows { id, src = "q", quest = quest ID, pick = how many you
+-- choose one from (nil: you just get it) }.
+local rewards = setmetatable({}, { __mode = "k" })
+function Loot.Rewards(inst)
+  if rewards[inst] then return rewards[inst] end
+  local out, seen = {}, {}
+  local DQ, R = ns.DungeonQuests, ns.RewardData
+  local d = DQ and R and DQ.ForInstance(inst.name)
+  if not d then return out end
+  local _, class = UnitClass("player")
+  local me = { side = UnitFactionGroup("player") == "Horde" and 2 or 1, class = class }
+  for _, chain in ipairs(d.chains) do
+    if DQ.forYou(chain, me, ns.DungeonData.quests) then
+      for _, q in ipairs(chain) do
+        local s = not seen[q] and R.quests[q]
+        seen[q] = true
+        if s then
+          local _, n = s:gsub("c%d+", "")
+          for kind, id in s:gmatch("([cr])(%d+)") do
+            out[#out + 1] = { id = tonumber(id), src = "q", quest = q, pick = kind == "c" and n > 1 and n or nil }
+          end
+        end
+      end
+    end
+  end
+  rewards[inst] = out
+  return out
+end
+
+-- Everything you can get: { row, inst, boss = name or nil (trash) or, for a quest's reward, quest = its ID }, built on
+-- first use.
 local everything
 function Loot.All()
   if everything then return everything end
@@ -74,7 +104,29 @@ function Loot.All()
     end
     for _, r in ipairs(Loot.BossRows(inst)) do everything[#everything + 1] = { row = r, inst = inst } end
   end
+  -- a quest that counts for several wings (Scarlet Monastery) is listed once
+  local seen = {}
+  for _, inst in ipairs(D.instances) do
+    for _, r in ipairs(Loot.Rewards(inst)) do
+      local key = r.quest .. ":" .. r.id
+      if not seen[key] then
+        seen[key] = true
+        everything[#everything + 1] = { row = r, inst = inst, quest = r.quest }
+      end
+    end
+  end
   return everything
+end
+
+-- A quest's name by its ID, in the game's language when it knows it.
+function Loot.QuestName(id)
+  local q = ns.DungeonData and ns.DungeonData.quests[id]
+  return ns.DungeonQuests and ns.DungeonQuests.Title(id, q) or (q and q[4]) or ("quest " .. id)
+end
+
+-- "Edwin VanCleef, Deadmines", "Trash mobs, Deadmines" or "Quest: Red Silk Bandanas, Deadmines"
+function Loot.Where(e)
+  return (e.quest and ("Quest: " .. Loot.QuestName(e.quest)) or e.boss or "Trash mobs") .. ", " .. e.inst.name
 end
 
 -- item -> { { row, inst, boss }, ... } (best chance first), for "where does this drop".
@@ -158,6 +210,7 @@ end
 
 -- The chance column: "12%", "~12%" (an estimate), "2 of 9" (a small players' sample) or "?" (drops, how often unknown).
 function Loot.ChanceText(r)
+  if r.src == "q" then return r.pick and ("Pick 1 of " .. r.pick) or "Reward" end
   if r.src == "p" then
     if (r.n or 0) < 30 then return ("%d of %d"):format(r.drops or 0, r.n or 0) end
     return pct(r.chance or 0)
@@ -168,6 +221,7 @@ end
 
 -- Where a chance comes from, in words, for the tooltip.
 function Loot.ChanceNote(r)
+  if r.src == "q" then return r.pick and ("A quest reward: you pick one of " .. r.pick .. ".") or "A quest reward: you always get it." end
   if r.src == "p" then
     local n = r.n or 0
     local s = ("Players saw it drop %d %s in %d %s."):format(r.drops or 0, r.drops == 1 and "time" or "times", n, n == 1 and "kill" or "kills")
@@ -262,6 +316,7 @@ function Loot.Passes(it, f)
 end
 
 local function lower(s) return (s or ""):lower() end
+Loot.Lower = lower
 
 -- What the search understands besides names: stats, what kind of item, and dungeon nicknames.
 local STAT_WORDS = {
@@ -375,10 +430,10 @@ function Loot.Search(text, f, max)
       if ok and p.maxReq and (it.req or 0) > p.maxReq then ok = false end
       if ok and p.inst and lower(e.inst.name):sub(1, #p.inst) ~= p.inst then ok = false end
       if ok and #p.words > 0 then
-        local hay = lower(it.name) .. " " .. lower(e.boss or "trash mobs") .. " " .. lower(e.inst.name)
+        local hay = lower(it.name) .. " " .. lower(e.quest and ("quest reward " .. Loot.QuestName(e.quest)) or e.boss or "trash mobs") .. " " .. lower(e.inst.name)
         for _, w in ipairs(p.words) do if not hay:find(w, 1, true) then ok = false break end end
       end
-      local key = e.row.id .. ":" .. e.inst.id .. ":" .. (e.boss or "")
+      local key = e.row.id .. ":" .. e.inst.id .. ":" .. (e.quest or e.boss or "")
       if ok and not seen[key] then
         seen[key] = true
         out[#out + 1] = e
@@ -453,786 +508,6 @@ function Loot.Click(id)
   return false
 end
 
-------------------------------------------------------------------------
--- The window
-------------------------------------------------------------------------
-local T = app.T or UI.MakeTheme({ 1.0, 0.824, 0.0 })
-local W, H = 970, 560
-local LEFT_W, MID_W, ROW_H, SEARCH_ROW_H = 260, 255, 36, 50
-local win
-local state -- EverlookDBSettings.loot
-
-local function S()
-  local s = EverlookDBSettings
-  if type(s) ~= "table" then return {} end
-  if type(s.loot) ~= "table" then s.loot = {} end
-  return s.loot
-end
-
-local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
-
-local function qualityColor(q)
-  local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-  if c then return c.r, c.g, c.b end
-  local fallback = { [0] = { 0.62, 0.62, 0.62 }, { 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 }, { 0.64, 0.21, 0.93 }, { 1, 0.5, 0 } }
-  local f = fallback[q] or fallback[1]
-  return f[1], f[2], f[3]
-end
-
-local function itemIcon(id)
-  local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)
-  if not icon and GetItemIcon then icon = GetItemIcon(id) end
-  return icon or 134400
-end
-
--- a list of clickable rows on a scroll page; rows are reused
-local function List(parent)
-  local scroll = UI.ScrollPage(parent)
-  local l = { scroll = scroll, child = scroll.child, rows = {}, used = 0 }
-  function l:Begin() self.used = 0; self.y = 0 end
-  function l:Row(h)
-    self.used = self.used + 1
-    local r = self.rows[self.used]
-    if not r then
-      r = CreateFrame("Button", nil, self.child)
-      r.hl = U.Round(r, 4, "BACKGROUND")
-      r.hl:SetAllPoints(r)
-      r.hl:Hide()
-      r.bar = U.Solid(r, "ARTWORK", rgba(T.accent))
-      r.bar:SetWidth(2)
-      r.bar:SetPoint("TOPLEFT", 0, -6)
-      r.bar:SetPoint("BOTTOMLEFT", 0, 6)
-      r.text = UI.Text(r, T.font, T.text)
-      r.text:SetWordWrap(false)
-      r.sub = UI.Text(r, T.fontSmall, T.muted)
-      r.sub:SetWordWrap(false)
-      r.where = UI.Text(r, T.fontSmall, T.muted)
-      r.where:SetWordWrap(false)
-      r.right = UI.Text(r, T.fontSmall, T.muted)
-      r.right:SetJustifyH("RIGHT")
-      r.right:SetWordWrap(false)
-      r.icon = r:CreateTexture(nil, "ARTWORK")
-      r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-      r.have = r:CreateTexture(nil, "OVERLAY")
-      r.have:SetSize(12, 12)
-      r.isLootRow = true -- its tooltip says where the item drops itself
-      r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-      r:SetScript("OnEnter", function(self)
-        if not self.selected then self.hl:SetVertexColor(rgba(T.surfaceHi)); self.hl:Show() end
-        if self.onEnter then self.onEnter(self) end
-      end)
-      r:SetScript("OnLeave", function(self)
-        if not self.selected then self.hl:Hide() end
-        GameTooltip:Hide()
-      end)
-      r:SetScript("OnClick", function(self, button) if self.onClick then self.onClick(self, button) end end)
-      self.rows[self.used] = r
-    end
-    r:ClearAllPoints()
-    r:SetPoint("TOPLEFT", self.child, "TOPLEFT", 0, -self.y)
-    r:SetPoint("RIGHT", self.child, "RIGHT", 0, 0)
-    r:SetHeight(h)
-    self.y = self.y + h
-    r.onEnter, r.onClick, r.selected, r.header = nil, nil, false, nil
-    r.hl:Hide(); r.bar:Hide(); r.icon:Hide(); r.have:Hide()
-    if r.pin then r.pin:Hide() end
-    if r.show then r.show:Hide() end
-    if r.detailFont then U.SetFont(r.text, T.font); r.detailFont = nil end
-    r.text:ClearAllPoints(); r.sub:ClearAllPoints(); r.right:ClearAllPoints(); r.where:ClearAllPoints()
-    r.text:SetText(""); r.sub:SetText(""); r.right:SetText(""); r.where:SetText(""); r.where:Hide()
-    r.text:SetTextColor(rgba(T.text))
-    r.right:SetTextColor(rgba(T.muted)); r.right:SetWidth(0)
-    r.sub:SetTextColor(rgba(T.muted))
-    r.text:SetWordWrap(false)
-    r:EnableMouse(true)
-    r:Show()
-    return r
-  end
-  function l:Select(r)
-    r.selected = true
-    r.hl:SetVertexColor(rgba(T.accentDim)); r.hl:Show(); r.bar:Show()
-    r.text:SetTextColor(rgba(T.accent))
-  end
-  function l:Heading(text)
-    local r = self:Row(26)
-    r:EnableMouse(false)
-    r.text:SetPoint("BOTTOMLEFT", 10, 4)
-    r.text:SetText(text)
-    r.text:SetTextColor(rgba(T.gold))
-    return r
-  end
-  function l:Note(text)
-    local r = self:Row(60)
-    r:EnableMouse(false)
-    r.text:SetPoint("TOPLEFT", 10, -8)
-    r.text:SetPoint("RIGHT", -10, 0)
-    r.text:SetWordWrap(true)
-    r.text:SetText(text)
-    r.text:SetTextColor(rgba(T.muted))
-    return r
-  end
-  function l:End()
-    for i = self.used + 1, #self.rows do self.rows[i]:Hide() end
-    self.child:SetHeight(math.max(1, self.y))
-    if self.scroll.UpdateBar then self.scroll.UpdateBar() end
-  end
-  function l:Top() if self.scroll.SetScroll then self.scroll.SetScroll(0) end end
-  return l
-end
-
-local function panel(parent)
-  local p = CreateFrame("Frame", nil, parent)
-  p.eluiTheme = T
-  p.bg = U.Round(p, 6, "BACKGROUND")
-  p.bg:SetAllPoints(p)
-  p.bg:SetVertexColor(rgba(T.card))
-  return p
-end
-
-local function findInstance(id)
-  for _, inst in ipairs(D.instances) do if inst.id == id then return inst end end
-end
-
-local function filters() local s = S(); return { mine = s.mine, slot = s.slot or "any", armor = s.armor or "any" } end
-
-local function itemTooltip(row, r, inst, boss)
-  GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-  local ok = pcall(GameTooltip.SetItemByID, GameTooltip, r.id)
-  if not ok or GameTooltip:NumLines() == 0 then
-    local it = Loot.Item(r.id)
-    GameTooltip:AddLine(it and it.name or ("Item " .. r.id), qualityColor(it and it.q or 1))
-  end
-  GameTooltip:AddLine(" ")
-  local where = boss or "Trash mobs"
-  if r.npc and inst.names and inst.names[r.npc] then where = where .. " (likeliest from " .. inst.names[r.npc] .. ")" end
-  GameTooltip:AddDoubleLine(where .. ", " .. inst.name, Loot.ChanceText(r), 1, 0.82, 0, 1, 1, 1)
-  GameTooltip:AddLine(Loot.ChanceNote(r), 0.6, 0.62, 0.68, true)
-  if Loot.Have(r.id) then GameTooltip:AddLine("You have this one.", 0.38, 0.81, 0.53) end
-  GameTooltip:AddLine("Shift-click: link in chat.  Ctrl-click: try it on.", 0.6, 0.62, 0.68)
-  GameTooltip:Show()
-end
-
--- `where` (search results): a third line with the boss and dungeon, as wide as the row
-local function itemRow(list, r, inst, boss, sub, where)
-  local it = Loot.Item(r.id)
-  if not it then return end
-  local row = list:Row(where and SEARCH_ROW_H or ROW_H)
-  row.icon:SetSize(26, 26)
-  row.icon:SetPoint("LEFT", 8, 0)
-  row.icon:SetTexture(itemIcon(r.id))
-  row.icon:Show()
-  row.right:SetPoint("RIGHT", -10, 0)
-  row.right:SetWidth(70)
-  row.right:SetText(Loot.ChanceText(r))
-  row.right:SetTextColor(rgba(r.src == "e" and T.muted or T.text))
-  row.text:SetPoint("TOPLEFT", 42, -4)
-  row.text:SetPoint("RIGHT", row.right, "LEFT", -24, 0)
-  row.text:SetText(it.name)
-  row.text:SetTextColor(qualityColor(it.q))
-  if where then
-    row.sub:SetPoint("TOPLEFT", 42, -19)
-    row.where:SetPoint("BOTTOMLEFT", 42, 5)
-    row.where:SetPoint("RIGHT", -10, 0)
-    row.where:SetText(where)
-    row.where:Show()
-  else
-    row.sub:SetPoint("BOTTOMLEFT", 42, 5)
-  end
-  row.sub:SetPoint("RIGHT", row.right, "LEFT", -24, 0)
-  row.sub:SetText(sub or Loot.Describe(it))
-  if Loot.Have(r.id) then
-    if UI.SetIcon(row.have, "check") then row.have:SetVertexColor(rgba(T.ok)) end
-    row.have:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
-  end
-  row.onEnter = function(self) itemTooltip(self, r, inst, boss) end
-  row.onClick = function() Loot.Click(r.id) end
-end
-
-local function countText(n, more) return more and ("more than " .. n) or tostring(n) end
-
-------------------------------------------------------------------------
--- The Quests view: a dungeon's quests for you and what to do next for each (DungeonQuests.lua)
-------------------------------------------------------------------------
-local DQ = ns.DungeonQuests
-local QUEST_STATE = {
-  ready = { "Turn in", { 0.38, 0.81, 0.53 } },
-  log = { "In your log", { 0.48, 0.70, 1 } },
-  get = { "Pick up", { 1, 0.82, 0 } },
-  later = { "Later", { 0.55, 0.58, 0.64 } },
-}
-local QUEST_ROW_H = 58
-
--- The plan for an instance's quests: todo, done, total, open (nil when there are no quest data for it).
-function Loot.QuestPlan(inst)
-  local d = DQ and inst and DQ.ForInstance(inst.name)
-  if not d then return nil end
-  local todo, done, total = DQ.Plan(d, DQ.ReadGame())
-  return { d = d, todo = todo, done = done, total = total, open = DQ.Open(todo) }
-end
-
-local function pinButton(row)
-  if not row.pin then
-    row.pin = UI.Button(row, "Map", function(self) DQ.Pin(self.map, self.x, self.y, self.label) end, 60)
-    row.pin:SetHeight(20)
-    UI.Tooltip(row.pin, "Map", "Puts the spot on your world map (and in TomTom, if you have it).")
-  end
-  row.pin:ClearAllPoints()
-  row.pin:SetPoint("BOTTOMRIGHT", -8, 8)
-  return row.pin
-end
-
--- quests unfolded in the list (by quest ID; for this session)
-local expanded = {}
-
--- The whole quest under its card: what to do, your progress, where it starts and ends, and its chain step by step.
-local function questDetail(L, t, g, to)
-  local q, game = t.q, DQ.ReadGame()
-  local lines = {}
-  local function add(label, text) if text and text ~= "" then lines[#lines + 1] = "|cffe6e8ee" .. label .. "|r  " .. text end end
-  add("What to do", q.goal)
-  local obj = (t.state == "log" or t.state == "ready") and DQ.Objectives(t.id) or {}
-  if #obj > 0 then add("Your progress", table.concat(obj, ", ")) end
-  if g and g[1] ~= "" then add("Starts", g[1] .. (g[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(g[2]), g[3], g[4]) or "")) end
-  if to and to[1] ~= "" then add("Turn in", to[1] .. (to[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(to[2]), to[3], to[4]) or "")) end
-  if q.need then add("You'll need", (q.needHow and q.needHow ~= "") and q.needHow or q.need) end
-  if t.chain and #t.chain > 1 then
-    local steps = {}
-    for k, id in ipairs(t.chain) do
-      local name = DQ.Title(id, ns.DungeonData.quests[id])
-      local mark = game.done(id) and "|cff62cf88done|r" or (k == t.step and "|cffffd200you're here|r") or nil
-      steps[#steps + 1] = ("%d. %s%s"):format(k, name, mark and ("  " .. mark) or "")
-    end
-    add("The chain", "\n" .. table.concat(steps, "\n"))
-  end
-  local text = table.concat(lines, "\n")
-  -- room for the wrapped text: about 75 characters a line in the right pane
-  local n = 0
-  for para in (text .. "\n"):gmatch("(.-)\n") do n = n + math.max(1, math.ceil(#para:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") / 75)) end
-  local r = L:Row(n * 14 + 16)
-  r:EnableMouse(false)
-  r.text:SetPoint("TOPLEFT", 22, -4)
-  r.text:SetPoint("RIGHT", -12, 0)
-  r.text:SetWordWrap(true)
-  r.text:SetJustifyH("LEFT")
-  U.SetFont(r.text, T.fontSmall + 1)
-  r.text:SetText(text)
-  r.text:SetTextColor(rgba(T.muted))
-  r.detailFont = true
-end
-
-local function questRow(L, t, game)
-  local q = t.q
-  local row = L:Row(QUEST_ROW_H)
-  local look = QUEST_STATE[t.state]
-  row.right:SetPoint("TOPRIGHT", -10, -8)
-  row.right:SetWidth(90)
-  row.right:SetText(look[1])
-  row.right:SetTextColor(rgba(look[2]))
-  row.text:SetPoint("TOPLEFT", 12, -7)
-  row.text:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
-  local lvl = (q[1] or 0) > 0 and ("  |cff8d94a3[%d]|r"):format(q[1]) or ""
-  local stepText = t.steps > 1 and ("  |cff8d94a3step %d of %d|r"):format(t.step, t.steps) or ""
-  row.text:SetText(DQ.Title(t.id, q) .. lvl .. stepText)
-  -- where: turn it in, finish it, or who gives it and where they stand
-  local g = DQ.Giver(q, game)
-  local to = q.to -- who takes it back: { name, map, x, y }
-  local toText = to and to[1] ~= "" and (" to %s%s"):format(to[1], to[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(to[2]), to[3], to[4]) or "") or ""
-  local where
-  if t.state == "ready" then where = "Done: turn it in" .. toText
-  elseif t.state == "log" then
-    local obj = DQ.Objectives(t.id)
-    where = #obj > 0 and table.concat(obj, "  \194\183  ") or "In your quest log: finish it"
-  else
-    local from = g and g[1] ~= "" and ("from " .. g[1]) or "where it starts isn't known yet"
-    local at = g and g[2] and (", %s %.1f, %.1f"):format(DQ.ZoneName(g[2]), g[3], g[4]) or ""
-    where = (t.state == "later" and ("from level %d: "):format(q[2] or 0) or "") .. from .. at
-  end
-  row.sub:SetPoint("TOPLEFT", 12, -24)
-  row.sub:SetPoint("RIGHT", -80, 0)
-  row.sub:SetText(where)
-  row.sub:SetTextColor(rgba(t.state == "later" and T.muted or T.text))
-  -- what it leads to, and anything it needs that isn't an objective
-  local names = {}
-  for k, id in ipairs(t.finals) do
-    if k > 2 then names[#names + 1] = ("+%d more"):format(#t.finals - 2) break end
-    names[#names + 1] = DQ.Title(id, ns.DungeonData.quests[id])
-  end
-  local why = #names > 0 and ("Leads to " .. table.concat(names, ", ")) or (q.goal or "")
-  if q.need then why = q.need .. (why ~= "" and ("  " .. why) or "") end
-  row.where:SetPoint("TOPLEFT", 12, -40)
-  row.where:SetPoint("RIGHT", -80, 0)
-  row.where:SetText(why)
-  row.where:Show()
-  -- Map: to the giver for a quest to pick up, to whoever takes it back once you have it
-  local spot = (t.state == "get" or t.state == "later") and g and g[2] and g
-    or (t.state == "ready" or t.state == "log") and to and to[2] and to or nil
-  if spot then
-    local b = pinButton(row)
-    b.map, b.x, b.y, b.label = spot[2], spot[3], spot[4], (spot[1] ~= "" and spot[1] or DQ.Title(t.id, q))
-    b:Show()
-  end
-  -- Show: the quest in your quest log
-  if t.state == "ready" or t.state == "log" then
-    if not row.show then
-      row.show = UI.Button(row, "Show", function(self)
-        if not DQ.ShowInLog(self.id) then ns.app:Print("open your quest log to see it.") end
-      end, 60)
-      row.show:SetHeight(20)
-      UI.Tooltip(row.show, "Show", "Opens your quest log on this quest.")
-    end
-    row.show:ClearAllPoints()
-    if spot then row.show:SetPoint("RIGHT", row.pin, "LEFT", -4, 0) else row.show:SetPoint("BOTTOMRIGHT", -8, 8) end
-    row.show.id = t.id
-    row.show:Show()
-    -- two buttons: the lines make room
-    row.sub:SetPoint("RIGHT", spot and -140 or -80, 0)
-    row.where:SetPoint("RIGHT", spot and -140 or -80, 0)
-  end
-  -- a click unfolds the whole quest under its card
-  row.onClick = function()
-    expanded[t.id] = not expanded[t.id] or nil
-    Loot.Refresh()
-  end
-  row.onEnter = function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(DQ.Title(t.id, q), 1, 1, 1)
-    if q.goal then GameTooltip:AddLine(q.goal, 0.9, 0.91, 0.93, true) end
-    if q.needHow then GameTooltip:AddLine(q.needHow, 0.6, 0.62, 0.68, true) end
-    GameTooltip:AddLine(expanded[t.id] and "Click to fold it." or "Click for the whole quest.", 0.55, 0.58, 0.64)
-    GameTooltip:Show()
-  end
-  if expanded[t.id] then questDetail(L, t, g, to) end
-end
-
-local function refreshQuests(inst)
-  local L = win.items
-  local p = Loot.QuestPlan(inst)
-  win.itemsTitle:SetText(inst.name)
-  if not p then
-    win.itemsSub:SetText("")
-    L:Note("No quests known for this one yet.")
-    return
-  end
-  local game = DQ.ReadGame()
-  win.itemsSub:SetText(("%d of %d done"):format(p.done, p.total))
-  -- the entrance, one click from your map
-  local m, x, y = DQ.Entrance(p.d)
-  if m then
-    local r = L:Row(34)
-    r.text:SetPoint("LEFT", 12, 0)
-    r.text:SetPoint("RIGHT", -80, 0)
-    r.text:SetText(("Entrance  |cff8d94a3%s %.1f, %.1f|r"):format(DQ.ZoneName(m), x, y))
-    local b = pinButton(r)
-    b:ClearAllPoints()
-    b:SetPoint("RIGHT", -8, 0)
-    b.map, b.x, b.y, b.label = m, x, y, inst.name .. " entrance"
-    b:Show()
-  end
-  for _, t in ipairs(p.todo) do questRow(L, t, game) end
-  if #p.todo == 0 then
-    L:Note(p.total == 0 and "No quests for this dungeon on your side." or "You've done every quest for this dungeon.")
-  end
-end
-
--- The tabs over the right pane: Loot | Quests for the chosen dungeon (the same tab strip as an addon's page in the
--- home). Quests shows only for a dungeon with quests on your side, with how many you can do something about now.
-local function paintTabs(inst, searching)
-  local qp = inst and Loot.QuestPlan(inst)
-  local onQuests = not searching and S().boss == "quests"
-  local lt, qt = win.tabLoot, win.tabQuests
-  lt.label:SetText("Loot")
-  lt:FitWidth()
-  lt:SetActive(not onQuests)
-  local has = qp and qp.total > 0
-  qt:SetShown(has and true or false)
-  if has then
-    qt.label:SetText("Quests")
-    qt.value:SetText(qp.open > 0 and ("|cff" .. string.format("%02x%02x%02x", math.floor(T.accent[1] * 255 + 0.5), math.floor(T.accent[2] * 255 + 0.5), math.floor(T.accent[3] * 255 + 0.5)) .. qp.open .. "|r")
-      or (qp.done == qp.total and "|cff62cf88done|r" or ""))
-    qt.desc = ("%d to pick up, finish or turn in now; %d of %d done."):format(qp.open, qp.done, qp.total)
-    qt:FitWidth()
-    qt:SetActive(onQuests)
-  end
-  win.itemsTitle:ClearAllPoints()
-  win.itemsTitle:SetPoint("LEFT", has and qt or lt, "RIGHT", 10, 1)
-  win.itemsTitle:SetPoint("RIGHT", win.itemsSub, "LEFT", -10, 0)
-end
-
-local FOOT_TEXT = "Shift-click links an item, Ctrl-click tries it on. ~ marks an estimate."
-
-local function refreshItems()
-  local L, f, s = win.items, filters(), S()
-  L:Begin()
-  local query = U.Trim(win.search:GetText() or "")
-  paintTabs(findInstance(s.instance) or D.instances[1], query ~= "")
-  if query ~= "" then
-    local hits, more = Loot.Search(query, f, 200)
-    win.itemsTitle:SetText(("Search: %s"):format(query))
-    win.foot:SetText(FOOT_TEXT .. "  Esc or the x in the box: back to the dungeon.")
-    win.itemsSub:SetText(#hits == 0 and "Nothing found" or (countText(#hits, more) .. " drops"))
-    for _, e in ipairs(hits) do
-      local it = Loot.Item(e.row.id)
-      itemRow(L, e.row, e.inst, e.boss, Loot.Describe(it), (e.boss or "Trash mobs") .. ", " .. e.inst.name)
-    end
-    if #hits == 0 then L:Note("No drop matches. Try fewer words, or clear the filters above. You can search by stat (agility, spell power), kind (staff, mail, ring, 2h, recipe), dungeon (sfk, brd) and level (<25).") end
-    L:End()
-    return
-  end
-  win.foot:SetText(FOOT_TEXT)
-  local inst = findInstance(s.instance) or D.instances[1]
-  local which = s.boss or 0
-  if which == "quests" then refreshQuests(inst); L:End() return end
-  local groups = {}
-  if which == 0 then
-    for _, b in ipairs(inst.bosses) do groups[#groups + 1] = { b[1], Loot.BossRows(inst, b) } end
-    groups[#groups + 1] = { "Trash mobs", Loot.BossRows(inst) }
-  elseif which == -1 then
-    groups[1] = { "Trash mobs", Loot.BossRows(inst) }
-  else
-    local b = inst.bosses[which]
-    if b then groups[1] = { b[1], Loot.BossRows(inst, b) } end
-  end
-  local shown, total = 0, 0
-  for _, g in ipairs(groups) do
-    local rows = {}
-    for _, r in ipairs(g[2]) do
-      total = total + 1
-      local it = Loot.Item(r.id)
-      if it and Loot.Passes(it, f) then rows[#rows + 1] = r end
-    end
-    if #rows > 0 and #groups > 1 then L:Heading(g[1]) end
-    for _, r in ipairs(rows) do itemRow(L, r, inst, g[1] ~= "Trash mobs" and g[1] or nil) end
-    shown = shown + #rows
-  end
-  win.itemsTitle:SetText(#groups == 1 and groups[1][1] or inst.name)
-  win.itemsSub:SetText(total == 0 and "" or (shown == total and (shown .. " drops") or (shown .. " of " .. total .. " drops match the filters")))
-  if total == 0 then
-    L:Note("No loot list here yet. What players loot here fills it in.")
-  elseif shown == 0 then
-    L:Note("Nothing here matches the filters above.")
-  end
-  L:End()
-end
-
-local function refreshBosses()
-  local L, s = win.bosses, S()
-  local inst = findInstance(s.instance) or D.instances[1]
-  L:Begin()
-  local function add(label, idx, n)
-    local r = L:Row(28)
-    r.text:SetPoint("LEFT", 12, 0)
-    r.text:SetPoint("RIGHT", -34, 0)
-    r.text:SetText(label)
-    r.right:SetPoint("RIGHT", -10, 0)
-    r.right:SetText(n > 0 and n or "")
-    if (s.boss or 0) == idx then L:Select(r) end
-    r.onEnter = function(self) -- a name too long for the column: the whole name
-      if not (self.text.IsTruncated and self.text:IsTruncated()) then return end
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine(label, 1, 1, 1)
-      GameTooltip:Show()
-    end
-    r.onClick = function() S().boss = idx; win.search:SetText(""); refreshBosses(); refreshItems(); win.items:Top() end
-  end
-  local all = 0
-  for _, b in ipairs(inst.bosses) do all = all + #Loot.BossRows(inst, b) end
-  local trash = #Loot.BossRows(inst)
-  add("All loot", 0, all + trash)
-  for i, b in ipairs(inst.bosses) do add(b[1], i, #Loot.BossRows(inst, b)) end
-  if trash > 0 then add("Trash mobs", -1, trash) end
-  L:End()
-end
-
-local function refreshInstances()
-  local L, s = win.instances, S()
-  L:Begin()
-  local kind
-  local find = win.find:GetText() or ""
-  local shown = 0
-  for _, inst in ipairs(D.instances) do
-    if Loot.MatchInstance(inst, find) then
-    shown = shown + 1
-    if inst.kind ~= kind then
-      kind = inst.kind
-      L:Heading(kind == "r" and "Raids" or "Dungeons")
-    end
-    local r = L:Row(28)
-    r.text:SetPoint("LEFT", 12, 0)
-    r.text:SetPoint("RIGHT", -50, 0)
-    r.text:SetText(inst.name)
-    r.right:SetPoint("RIGHT", -10, 0)
-    r.right:SetText(inst.min > 0 and (inst.min == inst.max and inst.min or (inst.min .. "-" .. inst.max)) or "")
-    if inst.id == s.instance then L:Select(r) end
-    r.onEnter = function(self)
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine(inst.name, 1, 1, 1)
-      local lv = inst.min > 0 and ("Level " .. (inst.min == inst.max and inst.min or (inst.min .. " to " .. inst.max))) or nil
-      GameTooltip:AddLine((inst.kind == "r" and "Raid" or "Dungeon") .. (inst.players > 0 and (", " .. inst.players .. " players") or "")
-        .. (lv and (", " .. lv:lower()) or ""), 0.6, 0.62, 0.68)
-      if inst.forever == 1 then GameTooltip:AddLine("New in WoW Forever", 0.38, 0.81, 0.53) end
-      GameTooltip:Show()
-    end
-    r.onClick = function()
-      S().instance, S().boss = inst.id, 0
-      win.search:SetText("")
-      refreshInstances(); refreshBosses(); refreshItems(); win.items:Top(); win.bosses:Top()
-    end
-    end
-  end
-  if shown == 0 then L:Note("No dungeon by that name. Try a nickname (sfk, brd) or a level (30).") end
-  L:End()
-end
-
-local function refreshFilters()
-  local s = S()
-  local function label(list, v) for _, o in ipairs(list) do if o.value == v then return o.text end end return list[1].text end
-  win.slotValue:SetText(label(Loot.SLOTS, s.slot or "any"))
-  win.armorValue:SetText(label(Loot.ARMORS, s.armor or "any"))
-  win.mine.label:SetTextColor(rgba(s.mine and T.accent or T.text))
-  win.mine.border:SetColor(rgba(s.mine and T.accent or T.border))
-end
-
-function Loot.Refresh()
-  if not win or not ns.Main.IsShown() or not win:IsShown() then return end
-  refreshFilters()
-  refreshInstances()
-  refreshBosses()
-  refreshItems()
-end
-
--- The Dungeons page of the main window (Main.lua): the search and filters on top, then three columns.
-local function build(body)
-  win = CreateFrame("Frame", "EverlookDBLootWindow", body)
-  win.eluiTheme = T
-
-  -- the night picture across the top (EverlookUI 25): a party walking into a torch-lit dungeon; low, the lists keep
-  -- their room
-  local bannerH = 0
-  if UI.SetBanner then
-    local banner = win:CreateTexture(nil, "ARTWORK")
-    banner:SetPoint("TOPLEFT", 0, 0)
-    local path = "Interface\\AddOns\\EverlookDB\\Media\\DungeonsBanner"
-    bannerH = UI.SetBanner(banner, path, math.max(400, body:GetWidth() or 900), 90) + 8
-    win:HookScript("OnSizeChanged", function(_, w) if w and w > 2 then UI.SetBanner(banner, path, w, 90) end end)
-    win.banner = banner
-  end
-
-  -- A search box: a muted hint while empty, a magnifier, and an x at the right end that clears it (Esc does the same:
-  -- an open filter list closes first, then the text clears, then the box lets go).
-  local function searchBox(parent, width, hintText, xTitle, xText, onChange)
-    local box = UI.EditBox(parent, width, 26)
-    local hint = UI.Text(box, T.font, T.muted)
-    hint:SetPoint("LEFT", 26, 0)
-    hint:SetPoint("RIGHT", -24, 0)
-    hint:SetJustifyH("LEFT")
-    hint:SetWordWrap(false)
-    hint:SetText(hintText)
-    local icon = box:CreateTexture(nil, "OVERLAY")
-    icon:SetSize(12, 12)
-    icon:SetPoint("LEFT", 8, 0)
-    if UI.SetIcon(icon, "search") then icon:SetVertexColor(rgba(T.muted)) end
-    box:SetTextInsets(26, 24, 0, 0)
-    local x = CreateFrame("Button", nil, box)
-    x:SetSize(22, 22)
-    x:SetPoint("RIGHT", -2, 0)
-    local cx = UI.Text(x, T.font, T.muted)
-    cx:SetPoint("CENTER")
-    cx:SetText("x")
-    x:SetScript("OnEnter", function(self)
-      cx:SetTextColor(rgba(T.text))
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine(xTitle, 1, 1, 1)
-      GameTooltip:AddLine(xText, 0.6, 0.62, 0.68, true)
-      GameTooltip:Show()
-    end)
-    x:SetScript("OnLeave", function() cx:SetTextColor(rgba(T.muted)); GameTooltip:Hide() end)
-    x:SetScript("OnClick", function() box:SetText("") end)
-    x:Hide()
-    box.clearX = x
-    box:SetScript("OnTextChanged", function(self)
-      local empty = self:GetText() == ""
-      hint:SetShown(empty)
-      x:SetShown(not empty)
-      if win:IsShown() then onChange() end
-    end)
-    box:SetScript("OnEscapePressed", function(self)
-      if UI.PopupEscape and UI.PopupEscape() then return end
-      if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end
-    end)
-    return box
-  end
-
-  -- the dungeon finder, over the dungeon list: narrows the list; Enter opens the first one left
-  local find = searchBox(win, LEFT_W, "Find a dungeon: sfk, 30, raid", "Clear", "Shows every dungeon again. Esc does the same.",
-    function() refreshInstances(); win.instances:Top() end)
-  find:SetPoint("TOPLEFT", 0, -2 - bannerH)
-  find:SetScript("OnEnterPressed", function(self)
-    self:ClearFocus()
-    local text = self:GetText()
-    if text == "" then return end
-    for _, inst in ipairs(D.instances) do
-      if Loot.MatchInstance(inst, text) then
-        local s = S()
-        if s.instance ~= inst.id then s.instance, s.boss = inst.id, 0 end
-        win.search:SetText("")
-        refreshInstances(); refreshBosses(); refreshItems(); win.items:Top(); win.bosses:Top()
-        return
-      end
-    end
-  end)
-  win.find = find
-
-  local mine = UI.Button(win, "My class", function()
-    S().mine = not S().mine
-    refreshFilters(); refreshItems()
-  end, 100)
-  mine:SetPoint("LEFT", find, "RIGHT", 8, 0)
-  UI.Tooltip(mine, "My class", "Only what your class can wear and use: its armor type, weapons it can learn, and items made for it.")
-  win.mine = mine
-
-  local armorB, armorV = UI.DropButton(win, T, 120)
-  armorB:SetPoint("LEFT", mine, "RIGHT", 8, 0)
-  armorB:SetScript("OnClick", function(self)
-    UI.OpenPopup(self, Loot.ARMORS, S().armor or "any", function(v) S().armor = v; refreshFilters(); refreshItems() end)
-  end)
-  win.armorValue = armorV
-
-  local slotB, slotV = UI.DropButton(win, T, 190)
-  slotB:SetPoint("LEFT", armorB, "RIGHT", 8, 0)
-  slotB:SetScript("OnClick", function(self)
-    UI.OpenPopup(self, Loot.SLOTS, S().slot or "any", function(v) S().slot = v; refreshFilters(); refreshItems() end)
-  end)
-  win.slotValue = slotV
-
-  local clear = UI.Button(win, "Clear", function()
-    local s = S()
-    s.mine, s.slot, s.armor = nil, nil, nil
-    win.search:SetText("")
-    find:SetText("")
-    refreshFilters(); refreshInstances(); refreshItems()
-  end, 70)
-  clear:SetPoint("LEFT", slotB, "RIGHT", 8, 0)
-  UI.Tooltip(clear, "Clear", "Clears both searches and the filters.")
-
-  -- three columns: dungeons, bosses (and the dungeon's quests), items
-  local top, bottom = -38 - bannerH, 20
-  local left = panel(win)
-  left:SetPoint("TOPLEFT", 0, top)
-  left:SetPoint("BOTTOMLEFT", 0, bottom)
-  left:SetWidth(LEFT_W)
-  win.instances = List(left)
-  win.instances.scroll:SetPoint("TOPLEFT", 4, -4)
-  win.instances.scroll:SetPoint("BOTTOMRIGHT", -18, 4)
-
-  local mid = panel(win)
-  mid:SetPoint("TOPLEFT", left, "TOPRIGHT", 8, 0)
-  mid:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT", 8, 0)
-  mid:SetWidth(MID_W)
-  win.bosses = List(mid)
-  win.bosses.scroll:SetPoint("TOPLEFT", 4, -4)
-  win.bosses.scroll:SetPoint("BOTTOMRIGHT", -18, 4)
-
-  local right = panel(win)
-  right:SetPoint("TOPLEFT", mid, "TOPRIGHT", 8, 0)
-  right:SetPoint("BOTTOMRIGHT", 0, bottom)
-  -- Loot | Quests tabs on top, then what's shown (muted) and its count on the right
-  local strip = UI.TabStrip(right, T)
-  strip:SetPoint("TOPLEFT", 4, -2)
-  strip:SetPoint("TOPRIGHT", -4, -2)
-  win.tabs = strip
-  win.tabLoot = UI.Tab(strip, T, function()
-    local s = S()
-    if s.boss == "quests" then s.boss = 0 end
-    -- from a search: the dungeon's loot (the tab goes somewhere, it never just sits there)
-    if win.search:GetText() ~= "" then win.search:SetText("") end
-    refreshBosses(); refreshItems(); win.items:Top()
-  end)
-  win.tabLoot:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
-  win.tabQuests = UI.Tab(strip, T, function()
-    S().boss = "quests"
-    win.search:SetText("")
-    refreshBosses(); refreshItems(); win.items:Top()
-  end)
-  win.tabQuests:SetPoint("BOTTOMLEFT", win.tabLoot, "BOTTOMRIGHT", 0, 0)
-  win.itemsSub = UI.Text(strip, T.fontSmall, T.muted)
-  win.itemsSub:SetPoint("RIGHT", strip, "RIGHT", -10, 1)
-  win.itemsSub:SetJustifyH("RIGHT")
-  win.itemsSub:SetWordWrap(false)
-  win.itemsTitle = UI.Text(strip, T.font, T.muted)
-  win.itemsTitle:SetPoint("LEFT", win.tabLoot, "RIGHT", 10, 1)
-  win.itemsTitle:SetPoint("RIGHT", win.itemsSub, "LEFT", -10, 0)
-  win.itemsTitle:SetWordWrap(false)
-  -- the loot search, over the loot: all dungeons' drops by name, stat, kind, nickname and level
-  local search = searchBox(right, 200, "Search all loot: agility staff, sfk ring", "Clear the search",
-    "Back to the dungeon you were on. Esc does the same.", function() refreshItems(); win.items:Top() end)
-  search:SetPoint("TOPLEFT", 6, -36)
-  search:SetPoint("TOPRIGHT", -6, -36)
-  search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  win.search, win.searchClear = search, search.clearX
-  local body = CreateFrame("Frame", nil, right)
-  body.eluiTheme = T
-  body:SetPoint("TOPLEFT", 4, -66)
-  body:SetPoint("BOTTOMRIGHT", -4, 4)
-  win.items = List(body)
-
-  -- how to click (the credit for the drop chances ForeverDB.net's players measured is in the window's footer)
-  local foot = UI.Text(win, T.fontSmall, T.muted)
-  foot:SetPoint("BOTTOMLEFT", 2, 2)
-  foot:SetText(FOOT_TEXT)
-  win.foot = foot
-
-  win:SetScript("OnShow", function() Loot.Refresh() end)
-  -- bags changed (the ticks) or items the game just loaded (names, icons): one redraw a moment later, not one each
-  win:SetScript("OnEvent", function(self)
-    if not self:IsShown() or self.redraw then return end
-    self.redraw = true
-    C_Timer.After(0.3, function() self.redraw = nil; if self:IsShown() then refreshItems() end end)
-  end)
-  win:RegisterEvent("BAG_UPDATE_DELAYED")
-  win:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-  -- quests accepted, finished and turned in: the Quests view follows
-  win:RegisterEvent("QUEST_LOG_UPDATE")
-  win:RegisterEvent("QUEST_TURNED_IN")
-  -- Esc on the window: a search ends first (back to the dungeon you were on), then the box lets go; only then does
-  -- the window close
-  win.escape = function()
-    if search:GetText() ~= "" then search:SetText(""); search:ClearFocus() return true end
-    if find:GetText() ~= "" then find:SetText(""); find:ClearFocus() return true end
-    if search:HasFocus() then search:ClearFocus() return true end
-    if find:HasFocus() then find:ClearFocus() return true end
-  end
-  return win
-end
-
-local Main = ns.Main
-Main.AddPage("dungeons", {
-  title = "Dungeons", icon = "bag",
-  subtitle = "What drops where in WoW Forever's dungeons and raids, and their quests.",
-  footer = D.credit or "",
-  build = build,
-  show = function() Loot.Refresh() end,
-  escape = function() return win and win.escape and win.escape() end,
-})
-
--- Opens the main window on the dungeons; `text` fills the search box ("/edb loot vancleef").
-function Loot.Open(text)
-  Main.Frame()
-  local s = S()
-  if not findInstance(s.instance) then s.instance = D.instances[1] and D.instances[1].id end
-  -- in a dungeon, open on it
-  local _, kind, _, _, _, _, _, mapID = GetInstanceInfo()
-  if (kind == "party" or kind == "raid") and mapID and not text then
-    for _, inst in ipairs(D.instances) do
-      if inst.map == mapID then s.instance, s.boss = inst.id, 0 break end
-    end
-  end
-  Main.Open("dungeons")
-  win.search:SetText(text or "")
-  Loot.Refresh()
-end
-
-function Loot.IsShown() return win ~= nil and Main.IsShown() and Main.Current() == "dungeons" end
-
 -- A dungeon by a loose name ("The Deadmines", "deadmines", "sunken"): the same name first, then one that has it.
 local function normName(n) return ((n or ""):lower():gsub("^the ", ""):gsub("[^%w]", "")) end
 function Loot.FindInstance(name)
@@ -1243,43 +518,24 @@ function Loot.FindInstance(name)
   return nil
 end
 
--- Opens the Dungeons page on dungeon `name` (nil: the one you're in, or the last one), on its Quests when view is
--- "quests" and it has some. EverlookDB Quests' "Dungeon quests" land here (EverlookUI's UI.OpenHomeDungeon).
-function Loot.OpenDungeon(name, view)
-  Loot.Open()
-  local s = S()
-  local inst = name and Loot.FindInstance(name)
-  if inst then s.instance, s.boss = inst.id, 0 end
-  inst = findInstance(s.instance)
-  if view == "quests" and inst then
-    local qp = Loot.QuestPlan(inst)
-    if qp and qp.total > 0 then s.boss = "quests" end
-  end
-  Loot.Refresh()
-  if win.items then win.items:Top() end
-  return true
-end
-
-if UI.RegisterHome then
-  UI.RegisterHome({ openDungeon = Loot.OpenDungeon, dungeonsShown = Loot.IsShown })
-end
-
-function Loot.Toggle()
-  if Loot.IsShown() then Main.Frame():Hide() else Loot.Open() end
-end
-
 ------------------------------------------------------------------------
 -- Commands, the settings page, and "where does this drop" on item tooltips
 ------------------------------------------------------------------------
 -- /edb loot [words] (registered in Options.lua, so a /reload after an update without a restart can say so)
 function Loot.Command(rest)
   rest = U.Trim(rest or "")
-  if rest == "" then Loot.Toggle() else Loot.Open(rest) end
+  if rest == "" then Loot.Toggle("loot") else Loot.Open(rest) end
+end
+
+-- /edb quests, /edb dungeons
+function Loot.QuestsCommand(rest)
+  rest = U.Trim(rest or "")
+  if rest == "" then Loot.Toggle("quests") else Loot.OpenDungeon(rest, "quests") end
 end
 
 app:Setting({
   key = "loottooltip", type = "bool", label = "Show where an item drops in its tooltip",
-  desc = "Adds the dungeon bosses that drop it, with the chance, to every item's tooltip.",
+  desc = "Adds the dungeon bosses that drop it, with the chance, and the dungeon quests that give it to every item's tooltip.",
   keywords = { "loot", "drops", "dungeon", "boss", "raid", "tooltip", "where", "atlas" },
   get = function() return EverlookDBSettings.lootTooltip ~= false end,
   set = function(v) EverlookDBSettings.lootTooltip = v and true or false end,
@@ -1298,7 +554,7 @@ local function addWhere(tooltip, id)
   if not l then return end
   for i = 1, math.min(3, #l) do
     local e = l[i]
-    tooltip:AddDoubleLine((e.boss or "Trash mobs") .. ", " .. e.inst.name, Loot.ChanceText(e.row), 1, 0.82, 0, 0.85, 0.87, 0.9)
+    tooltip:AddDoubleLine(Loot.Where(e), Loot.ChanceText(e.row), 1, 0.82, 0, 0.85, 0.87, 0.9)
   end
   if #l > 3 then tooltip:AddLine(("and %d more places: /edb"):format(#l - 3), 0.6, 0.62, 0.68) end
 end

@@ -1,24 +1,28 @@
 # EverlookDB
 
-A World of Warcraft: Forever addon that notes what you see while you play, so EverlookDB.com can show where things are and what drops from what. It runs quietly in the background; there is nothing to set up. `/edb` opens its window: what's recorded so far, saving and uploading, privacy and a few options. `/edb loot` shows what drops where in every dungeon and raid.
+A World of Warcraft: Forever addon that notes what you see while you play, so EverlookDB.com can show where things are and what drops from what. It runs quietly in the background; there is nothing to set up. `/edb` opens its window: what's recorded so far, saving and uploading, privacy and a few options. Its Dungeons page shows every dungeon's quests step by step, what drops where, and a map of the inside.
 
-## Dungeon loot
+## Dungeons
 
-`/edb loot` opens a loot browser for every dungeon and raid in WoW Forever. Pick a dungeon, then a boss or its trash mobs, and see what drops and how often: the item's icon, quality, slot, armor type and item level, with its tooltip. Search all loot at once (`/edb loot vancleef` works too), and show only what your class can use, one armor type or one slot. A tick marks what you already have (worn, in your bags, or in your bank once you have opened it). Shift-click links an item in chat, Ctrl-click tries it on. Opened inside a dungeon, it starts on that dungeon.
+The Dungeons page of `/edb` has every dungeon and raid in WoW Forever at the left, the ones for your level first, and three tabs for the one you pick. Opened inside a dungeon, it starts on that dungeon. One search box finds dungeons (a name, a nickname like `sfk`, a level) and loot (a name, a stat, a kind like `staff` or `ring`).
 
-Item tooltips everywhere also say which bosses drop the item and how often (untick **Show where an item drops in its tooltip** under Dungeon loot to turn that off).
+- **Quests** (`/edb quests deadmines`): what to do for a dungeon as numbered steps, in the order to do them for your side, class and level: before you go, in the dungeon, after the run. A step says who and where, and **Map** puts the spot on your world map (and in TomTom). Click a step for the quest's goal, rewards, giver, turn-in and chain. Steps tick off as you play.
+- **Loot** (`/edb loot`; `/edb loot vancleef` searches all loot): each boss, the trash mobs and the quest rewards, with the item's icon, quality, slot, stats and how often it drops. Show only what your class can use, one armor type or one slot. A tick marks what you already have (worn, in your bags, or in your bank once you have opened it). A yellow ! marks a boss one of your quests needs. Shift-click links an item in chat, Ctrl-click tries it on.
+- **Map** (`/edb map brd`): the floor plan, with bosses, ways in and what your quests need. It also opens on the world map while you're inside a dungeon (untick **Show the dungeon's map on your world map** under Dungeons to turn that off).
+
+Item tooltips everywhere also say which bosses drop the item and how often (untick **Show where an item drops in its tooltip** under Dungeons to turn that off). With EverlookDB Lockouts, a dungeon shows its runs this hour.
 
 Drop chances come from what players looted in WoW Forever, the Collector's own uploads first. A `~` marks an estimate that hasn't been measured in WoW Forever yet, and `2 of 9` means too few kills to give a chance. The list grows with every upload. Data from ForeverDB.net (https://foreverdb.net).
 
 ## What it records
 
 - **Loot:** what each mob dropped (and in which dungeon), what skinning and pickpocketing gave, and what came from herbs, ore veins, chests and fishing. Each corpse or node is counted once, which is what gives drop rates. Money from a corpse when only one was looted.
-- **NPCs:** name, title, level, type and family, whether they are rare or elite, whether they can be skinned, maximum health per level, how they react to your faction, every zone and dungeon they are seen in, and where they stand. Exact positions are only taken when you are within about 10 yards of the NPC; within about 28 yards a rough spot is noted apart from them, only until an exact one is known. Inside dungeons the game hides which creature is which, so a creature's level and whether it is elite or a boss are noted when you loot it. For beasts, how many spawns were seen at each level.
+- **NPCs:** name, title, level, type and family, whether they are rare or elite, whether they can be skinned, maximum health per level, how they react to your faction, every zone and dungeon they are seen in, and where they stand. Exact positions are only taken when you are within about 10 yards of the NPC; within about 28 yards a rough spot is noted apart from them, only until an exact one is known. Where the game has no zone map, like the barn above the Deadmines, the spot is put on the map of the zone around it, when it is sure which one that is. Inside dungeons the game hides which creature is which, so a creature's level and whether it is elite or a boss are noted when you loot it. For beasts, how many spawns were seen at each level.
 - **XP:** the XP a kill gave when you play solo (your level and the mob's level), and the XP a quest gave at your level.
 - **Services and trainers:** flight masters, bankers, auctioneers, stable masters, innkeepers and trainers, and what each trainer teaches, for how much and from which level.
 - **Vendors:** what they sell, the price, the stack size and whether stock is limited (and how many they had at once).
 - **Where items came from:** when an item reaches your bags without a loot window, how it came: bought from which vendor, given by an NPC while you talked, given when you took a quest, made with a craft or by using another item, sent by an NPC's or the game's mail, or with nothing to explain it (then only the zone). What a clam, lockbox or other item opened from your bags held, and what disenchanting an item gave. Never trades, mail from players or the auction house.
-- **Quests:** who starts and ends each quest and where, the lowest level it was offered at, its objectives, required items and rewards (items, choices and currencies such as Merchant's Favor). For a few seconds after you hand a quest in, what you actually received: the currency amounts (so a bonus shows how often it comes) and the items the game's "You receive item" line names.
+- **Quests:** who starts and ends each quest and where (also the quests an NPC lists that you don't take), the lowest level it was offered at, its objectives, roughly where you were when one moved forward, required items and rewards (items, choices and currencies such as Merchant's Favor). For a few seconds after you hand a quest in, what you actually received: the currency amounts (so a bonus shows how often it comes) and the items the game's "You receive item" line names.
 - **Reputation:** each reputation change: the faction, how much, your standing after it, and what caused it in the second or two around it (the quest you handed in, the creature that died, the item you used or the spell you cast out of combat, or only the zone). Also whether your race gets a reputation bonus (Diplomacy) and whether a reputation buff was on you. For Craftsman's Writs: which NPC took each writ and where, how many writs a character handed in in a day (a count, never a date), any message that refused one, and what a writ coin pouch or Sealed Writ gave when opened.
 - **Hunters, when you tame a beast:** which beast it was and its level, and what the new pet knows in its first 30 seconds: its abilities, Faster or Slower Attack, attack speed, level, family, training points and diet.
 - **Hunters, when you cast Beast Lore:** the lines Beast Lore adds to the beast's tooltip (abilities, diet, tameable and the like), the beast and its level.
@@ -44,7 +48,9 @@ Your character, realm or account name, other players, chat, your gear or bags, a
 `/edb` (also `/everlookdb`) follows the same pattern as every EverlookDB addon:
 
 - `/edb`: the window (also under Settings > AddOns)
-- `/edb loot`: the dungeon loot browser; `/edb loot <words>` searches all loot
+- `/edb loot`: dungeon loot; `/edb loot <words>` searches all loot
+- `/edb quests [dungeon]`: a dungeon's quests, step by step
+- `/edb map [dungeon]`: the map of a dungeon's inside
 - `/edb off` / `/edb on` (or `toggle`): pause and resume recording (`/edb pause` and `/edb resume` still work)
 - `/edb save`: write the data file now (reloads the UI)
 - `/edb status`: version, recording or paused, what was recorded lately place by place, and any problems

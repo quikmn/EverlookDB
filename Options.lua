@@ -81,11 +81,19 @@ end)
 app:Command("errors", "errors", "what went wrong, if anything", function()
   for _, l in ipairs(ns.ErrorLines()) do app:Print(l) end
 end)
--- the main window's dungeons (Loot.lua); a /reload after an update that added it doesn't load it yet
-app:Command("loot", "loot [words]", "dungeons and their loot; with words, it searches all loot", function(rest)
-  if ns.Loot then ns.Loot.Command(rest) return end
-  app:Print("restart the game to finish the update: the dungeons, their loot and quests come with it.")
-end, { "dungeons", "drops", "quests" })
+-- the main window's dungeons (DungeonPage.lua); a /reload after an update that added it doesn't load it yet
+local function dungeons(fn)
+  return function(rest)
+    if ns.Loot and ns.Loot.Open then ns.Loot[fn](rest) return end
+    app:Print("restart the game to finish the update: the dungeons, their loot and quests come with it.")
+  end
+end
+app:Command("loot", "loot [words]", "a dungeon's loot; with words, it searches the loot of all of them", dungeons("Command"), { "drops" })
+app:Command("quests", "quests [dungeon]", "a dungeon's quests, step by step", dungeons("QuestsCommand"), { "dungeons" })
+app:Command("map", "map [dungeon]", "the map of the dungeon you're in, or of the one you name", function(rest)
+  if ns.DungeonMap then ns.DungeonMap.Command(rest) return end
+  app:Print("restart the game to finish the update: the dungeon maps come with it.")
+end)
 app:Command("settings", "settings", "this settings window", function() app:Open() end, { "options", "config" })
 app:Command("save", "save", "write the data file now (reloads the UI)", function() ns.Save() end)
 app:Command("pause", "pause", "", function() SetSharing(false) end).hidden = true
@@ -151,7 +159,7 @@ app:Section("records", "What it notes", function(stack)
   UI.Note(stack, "|cffe6e8eeServices|r  flight masters, bankers, auctioneers, stable masters, innkeepers and trainers, and what each trainer teaches, for how much, from which level.")
   UI.Note(stack, "|cffe6e8eeVendors|r  what they sell, the price, the stack size and whether stock is limited (and how many at most).")
   UI.Note(stack, "|cffe6e8eeWhere items came from|r  when an item reaches your bags without a loot window: bought from which vendor, given by an NPC or on taking a quest, made by a craft or by using an item, or sent by an NPC's mail. What a clam, lockbox or other item opened from your bags held, and what disenchanting gave. Never trades, players' mail or the auction house.")
-  UI.Note(stack, "|cffe6e8eeQuests|r  who starts and ends each quest and where, the lowest level it was offered at, objectives, required items, rewards (items and currencies) and XP, and what handing it in actually gave you.")
+  UI.Note(stack, "|cffe6e8eeQuests|r  who starts and ends each quest and where, also for the quests an NPC offers that you don't take, the lowest level it was offered at, objectives and roughly where they moved forward, required items, rewards (items and currencies) and XP, and what handing it in actually gave you.")
   UI.Note(stack, "|cffe6e8eeXP|r  the XP a kill gave when you play solo.")
   UI.Note(stack, "|cffe6e8eeHunters|r  when you tame a beast: which beast it was and its level, and what the new pet knows in its first 30 seconds (its abilities and ranks, Faster or Slower Attack, attack speed, level, family, training points and diet). When you cast Beast Lore: the lines it adds to the beast's tooltip, the beast and its level. Never the pet's name. Kept as counts with the game version and the week, never the day or time.")
 end, { icon = "database" })
@@ -171,7 +179,8 @@ app:Section("options", "Options", function(stack)
     { label = "Open EverlookDB", width = 200, onClick = function() if ns.Main then ns.Main.Open() end end,
       keywords = { "loot", "drops", "atlas", "dungeon", "quests", "browser", "main" } },
   })
-  UI.Header(stack, "Tooltips")
+  UI.Header(stack, "Dungeons")
+  if app:GetSetting("dungeonmap") then app:Widget(stack, "dungeonmap") end
   if app:GetSetting("loottooltip") then app:Widget(stack, "loottooltip") end
   UI.Header(stack, "Chat messages")
   app:Widget(stack, "savedmessage")
