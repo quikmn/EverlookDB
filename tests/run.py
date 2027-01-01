@@ -25,6 +25,10 @@ def main() -> int:
         lua.execute(f.read())
     with open(f"{ROOT}/tests/norestart.lua", encoding="utf-8") as f:
         failures += lua.execute("return function(...) local f = assert(loadstring(...)); return f end")(f.read())(ROOT)
+    # the BiS set code from everlookdb.com/bis.html (BisCode.lua, not loaded by the game yet)
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    with open(f"{ROOT}/tests/biscode.lua", encoding="utf-8") as f:
+        failures += lua.execute("return function(...) local f = assert(loadstring(...)); return f end")(f.read())(ROOT)
     # the scripted play session, as far as the addon goes (the server's half is Quarry's collector_session test)
     import e2e
     sys.argv = sys.argv[:1]
