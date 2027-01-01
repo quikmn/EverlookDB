@@ -315,6 +315,23 @@ step("loot tooltips: an item's tooltip says where it drops; the setting turns it
 	check(#lines == 0, "a world drop got dungeon lines")
 end)
 
+step("loot tooltips in the shared block: the best place in the short tooltip, up to 3 with Shift", function()
+	local rows, more = {}, false
+	local sink = {
+		Line = function(_, l, v) rows[#rows + 1] = l .. " = " .. tostring(v) end,
+		Text = function(_, _, s) rows[#rows + 1] = s end,
+		More = function() more = true end,
+	}
+	L.WhereTip(sink, { tooltip = GameTooltip, id = 5191, brief = true })
+	check(#rows == 1 and rows[1]:find("Drops from Edwin VanCleef, Deadmines", 1, true), "short: the best place: " .. tostring(rows[1]))
+	rows = {}
+	L.WhereTip(sink, { tooltip = GameTooltip, id = 5191, brief = false })
+	check(#rows >= 1 and #rows <= 4, "Shift: up to 3 places and the rest as a count: " .. table.concat(rows, " | "))
+	rows = {}
+	L.WhereTip(sink, { tooltip = GameTooltip, id = 2589, brief = false })
+	check(#rows == 0, "a world drop: nothing")
+end)
+
 step("one search: a dungeon's name narrows the list, Enter opens it, and the same words can be shown as loot", function()
 	local function eq(a, b, what) if a ~= b then error((what or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end end
 	local function named(n) for _, inst in ipairs(D.instances) do if inst.name == n then return inst end end end

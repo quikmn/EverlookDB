@@ -561,7 +561,38 @@ end
 
 Loot.AddWhere = addWhere
 
+-- The same places in the shared tooltip block of the EverlookDB addons (EverlookTooltip, carried by EverlookDB
+-- Auctions, Crafting and Inventory), so they read as part of one tooltip instead of a loose line under the game's
+-- (0.19.2): "Drops from Grubbis, Gnomeregan  4%". With Shift up to 3 places under "Comes from"; the short tooltip shows
+-- the best one.
+function Loot.WhereLabel(e)
+  if e.quest then return Loot.Where(e) end
+  return "Drops from " .. Loot.Where(e)
+end
+function Loot.WhereTip(t, ctx)
+  if EverlookDBSettings == nil or EverlookDBSettings.lootTooltip == false then return end
+  local tooltip = ctx.tooltip
+  if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
+  local owner = tooltip and tooltip.GetOwner and tooltip:GetOwner()
+  if type(owner) == "table" and owner.isLootRow then return end
+  local l = ctx.id and Loot.WhereDrops(ctx.id)
+  if not l then return end
+  local max = ctx.brief and 1 or 3
+  for i = 1, math.min(max, #l) do
+    t:Line(Loot.WhereLabel(l[i]), Loot.ChanceText(l[i].row))
+  end
+  if #l > max then
+    if ctx.brief then t:More() else t:Text(nil, ("and %d more places: /edb"):format(#l - max), { color = { 0.6, 0.62, 0.68 } }) end
+  end
+end
+
 local function hookTooltips()
+  local Tip = LibStub and LibStub("EverlookTooltip-1", true)
+  if Tip and Tip.Register then
+    Tip:Register({ id = "EverlookDB.drops", kind = "item", order = (Tip.ORDER and Tip.ORDER.source) or 75, brief = true,
+      add = function(t, ctx) pcall(Loot.WhereTip, t, ctx) end })
+    return
+  end
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
       if tooltip == GameTooltip or tooltip == ItemRefTooltip then
@@ -578,4 +609,12 @@ local function hookTooltips()
     if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", onItem) end
   end
 end
-pcall(hookTooltips)
+-- at login: the shared tooltip library comes with addons that load after this one
+do
+  local f = CreateFrame("Frame")
+  f:RegisterEvent("PLAYER_LOGIN")
+  f:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    pcall(hookTooltips)
+  end)
+end

@@ -1,5 +1,8 @@
 # EverlookDB
 
+## v0.19.2 (2027-01-01)
+- Where an item drops is now part of the EverlookDB block on the item tooltip instead of a loose line under the game's lines (and under a bag addon's): "Drops from Grubbis, Gnomeregan  4%". Without Shift the best place shows; with Shift up to 3 places under "Comes from". This needs one of the EverlookDB addons that carry the shared tooltip layout (Auctions, Crafting, Inventory and others); without one the lines are as before.
+
 ## v0.19.1 (2027-01-01)
 - Your data file gets a random name the first time you log in with this version. Before, a data file copied into a second account was taken for the same file, so each account's upload replaced the other's on everlookdb.com and only one of them counted. Now both count.
 
