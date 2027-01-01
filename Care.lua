@@ -200,7 +200,17 @@ function Care.Repair(data)
     if data.since ~= nil then fixed = fixed + 1 end
     data.since = nil
   end
+  -- `fid` tells this data file from a copy of it in another account (the same `since`): 16 hex digits, made once
+  if data.fid ~= nil and not (type(data.fid) == "string" and data.fid:match("^%x+$") and #data.fid >= 8 and #data.fid <= 32) then
+    data.fid = nil
+    fixed = fixed + 1
+  end
   return fixed
+end
+
+-- A new data file's random name: no player, account or machine in it, only chance.
+function Care.NewFileId()
+  return string.format("%08x%08x", math.random(0, 0x7fffffff), math.random(0, 0x7fffffff))
 end
 
 ---------------------------------------------------------------------------------------------------

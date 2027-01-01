@@ -94,6 +94,13 @@ step("login: settings get their defaults; paused and the save stamp move out of 
 	check(EverlookDBData.paused == nil and EverlookDBData.savingAt == nil, "settings left in the uploaded data")
 	check(s.lastSave ~= nil and last():find("data saved", 1, true), "save confirmation: " .. last())
 	check(EverlookDBData.npc[1].name == "Kobold", "data lost")
+	-- the file gets a random name once, so a copy of it in another account (the same since) counts on its own
+	local fid = EverlookDBData.fid
+	check(type(fid) == "string" and #fid == 16 and fid:match("^%x+$"), "file name: " .. tostring(fid))
+	check(ns.Care.NewFileId() ~= fid, "file names are random")
+	local d = { since = 1700000000, fid = "not hex!", npc = {}, loot = {}, obj = {}, vendor = {}, quest = {}, trainer = {} }
+	ns.Care.Repair(d)
+	check(d.fid == nil and d.since == 1700000000, "a bad file name is dropped, to be made again")
 end)
 
 step("pause, resume and status from chat", function()

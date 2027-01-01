@@ -2027,6 +2027,7 @@ local function init()
   table.sort(noEvent)
   if ns.health then ns.health.noEvent = #noEvent > 0 and noEvent or nil end
   db.since = db.since or time()
+  db.fid = db.fid or ns.Care.NewFileId()
   -- names are kept in the game's language: a new language starts them again, the counts stay
   local locale = GetLocale()
   local okLocale, changed = G.run("init:locale", Care.LocaleChanged, db, locale)
@@ -2132,6 +2133,7 @@ local handlers = {
       EverlookDBData = db
       pcall(Care.Repair, db)
       db.format, db.locale, db.since = VERSION, db.locale or GetLocale(), db.since or time()
+      db.fid = db.fid or ns.Care.NewFileId()
       settings = settings or ns.InitSettings(db)
       paused = settings.paused and true or false
     end
