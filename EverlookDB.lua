@@ -9,6 +9,8 @@
 --   quests   who starts and ends each quest, where (also the quests an NPC lists that you don't take), the lowest level
 --            it was offered at, objectives, where they moved forward (on a 1% grid), rewards (items, choices,
 --            currencies), XP, and what turning it in actually gave (currencies, items)
+--   boss     what each dungeon boss kill gave in Tarnished Undermine Real: first kill of the day, later kills, at
+--            the cap, or a quest hand-in at the same time (by encounter ID, with the instance and the boss's NPC id)
 --   beasts   (hunters, Beasts.lua) what a freshly tamed pet knows and what Beast Lore shows, by the beast's npc id
 --   got      how an item reached your bags when no loot window explains it: bought from which vendor, given by an
 --            NPC, given on taking a quest, made by a spell, made by using an item, sent by an NPC's mail, or nothing
@@ -1552,13 +1554,117 @@ local function addGain(w, kind, id, n)
   w[kind][id] = (w[kind][id] or 0) + n
 end
 
+---------------------------------------------------------------------------------------------------
+-- What a boss kill gave in the currency dungeons pay (Tarnished Undermine Real). After ENCOUNTER_END with success
+-- inside an instance, that currency's gains in the next K.WINDOW seconds (and K.BEFORE seconds before the
+-- event) go to that encounter; the watch ends K.SETTLE seconds after the first gain. A kill that gave nothing
+-- counts as 0. db.boss[encounter ID] =
+--   { k = kills watched, m = { [instance map] = kills }, u = { [boss npc] = kills } (when the boss could be told),
+--     f = { [currency] = { [amount] = kills } }  the character's first kill of this boss since the daily reset
+--     a = { ... }  a later kill the same day          o = { ... }  not known whether it was the first today
+--     x = { [currency] = kills }  at its cap afterwards: what the kill gave says nothing
+--     q = kills with a quest hand-in in the same seconds (its gain is the quest's, db.quest[id].got) }
+-- Which bosses the character killed since the reset is EverlookDBChar (per character, never uploaded): the reset
+-- time and encounter IDs, nothing else. Until that memory has run since a reset, a first kill is "o".
+
+local K = {
+  CURRENCIES = { [3469] = true },  -- Tarnished Undermine Real
+  WINDOW = 120, BEFORE = 2, SETTLE = 3, MAX = 400,
+  watch = nil,                     -- { enc, map, npc, ends, c = {}, cc = {}, quest = bool, gained = bool, day }
+  early = {},                      -- gains of those currencies with no watch yet: { at, kind, id, n }
+}
+
+function K.gain(kind, id, n, now)
+  if not K.CURRENCIES[id] then return end
+  local w = K.watch
+  if w and now <= w.ends then
+    if watch and now <= watch.ends then w.quest = true; return end  -- the hand-in's (quest.got), not the boss's
+    addGain(w, kind, id, n)
+    if not w.gained then
+      w.gained = true
+      w.ends = math.min(w.ends, now + K.SETTLE)
+      C_Timer.After(K.SETTLE + 0.1, G.wrap("timer:boss", function() if K.watch == w then K.close() end end))
+    end
+    return
+  end
+  while K.early[1] and now - K.early[1].at > K.BEFORE do table.remove(K.early, 1) end
+  if #K.early < 10 then K.early[#K.early + 1] = { at = now, kind = kind, id = id, n = n } end
+end
+
 local function gain(kind, id, n)
   if paused or not id or not n or id <= 0 or n <= 0 then return end
   local now = GetTime()
+  K.gain(kind, id, n, now)
   if watch and now <= watch.ends then addGain(watch, kind, id, n); return end
   while early[1] and now - early[1].at > GOT_BEFORE do table.remove(early, 1) end
   if #early < 20 then early[#early + 1] = { at = now, kind = kind, id = id, n = n } end
 end
+
+-- the currency's amount and whether it is at a cap (the total, the weekly one, or the earned-ever one); nil when
+-- the game doesn't say
+function K.state(id)
+  local C = C_CurrencyInfo
+  local info = C and C.GetCurrencyInfo and safe(C.GetCurrencyInfo, id)
+  if type(info) ~= "table" then return nil end
+  local have, max = num(info.quantity), num(info.maxQuantity) or 0
+  if not have then return nil end
+  local full = max > 0 and have >= max
+  if info.useTotalEarnedForMaxQty == true and num(info.totalEarned) and max > 0 then full = full or info.totalEarned >= max end
+  local week, weekMax = num(info.quantityEarnedThisWeek), num(info.maxWeeklyQuantity) or 0
+  if week and weekMax > 0 and week >= weekMax then full = true end
+  return have, full
+end
+
+-- The day memory: the next daily reset (server time, to the minute) and the bosses killed since the last one.
+function K.resetAt()
+  local D = C_DateAndTime
+  local left = D and D.GetSecondsUntilDailyReset and num(safe(D.GetSecondsUntilDailyReset))
+  local now = GetServerTime and num(safe(GetServerTime))
+  if not (left and now and left > 0 and left <= 86400) then return nil end
+  return math.floor((now + left) / 60 + 0.5) * 60, now
+end
+
+-- -> "f" first kill since the reset, "a" again the same day, "o" not known; notes the kill
+function K.day(enc)
+  local reset, now = K.resetAt()
+  if not reset then return "o" end
+  local c = EverlookDBChar
+  if type(c) ~= "table" then c = { since = now }; EverlookDBChar = c end
+  if type(c.since) ~= "number" then c.since = now end
+  if type(c.k) ~= "table" or type(c.reset) ~= "number" or math.abs(c.reset - reset) > 120 then
+    -- a new day: this memory knows every kill of it only when it was running before the day began
+    c.k, c.reset = {}, reset
+    c.sure = c.since <= reset - 86400
+  end
+  local was = c.k[enc] and "a" or (c.sure and "f") or "o"
+  c.k[enc] = 1
+  return was
+end
+ns.KillOfDay = K.day
+
+-- the boss itself: the creature last seen under the encounter's name, else one that died just now and is a boss
+function K.npc(name)
+  local id = ns.CreatureByName and ns.CreatureByName(ok(name))
+  if id then return id end
+  for _, d in ipairs(ns.RecentDeaths and ns.RecentDeaths(5) or {}) do
+    local rec = db and db.npc[d]
+    if type(rec) == "table" and (rec.boss == 1 or rec.class == "worldboss") then return d end
+  end
+end
+
+function K.record(enc)
+  if type(db.boss) ~= "table" then db.boss = {} end
+  local b = db.boss[enc]
+  if type(b) ~= "table" then
+    local n = 0
+    for _ in pairs(db.boss) do n = n + 1 end
+    if n >= K.MAX then return nil end
+    b = { k = 0 }
+    db.boss[enc] = b
+  end
+  return b
+end
+
 
 local function spread(into, id, amount, maxIds)
   local d = into[id]
@@ -1574,6 +1680,56 @@ local function spread(into, id, amount, maxIds)
     for _ in pairs(d) do amounts = amounts + 1 end
     if amounts < GOT_AMOUNTS then d[amount] = 1 end
   end
+end
+
+-- finished: `cut` when a loading screen or logout ended it early (a kill with no gain yet says nothing then)
+function K.close(cut)
+  local w = K.watch
+  K.watch = nil
+  if not w or not db or paused then return end
+  if cut and not w.gained and not w.quest then return end
+  local b = K.record(w.enc)
+  if not b then return end
+  b.k = (tonumber(b.k) or 0) + 1
+  b.m = type(b.m) == "table" and b.m or {}
+  b.m[w.map] = (b.m[w.map] or 0) + 1
+  if w.npc then b.u = type(b.u) == "table" and b.u or {}; b.u[w.npc] = (b.u[w.npc] or 0) + 1 end
+  if w.quest then b.q = (tonumber(b.q) or 0) + 1
+  else
+    for id in pairs(K.CURRENCIES) do
+      local n = w.c[id] or w.cc[id] or 0   -- the chat line only when the update event gave no amount
+      local _, full = K.state(id)
+      if full == nil then
+        -- the game doesn't say how many you have: a cut-off gain or a 0 can't be told from a real one
+      elseif full then
+        b.x = type(b.x) == "table" and b.x or {}
+        b.x[id] = (b.x[id] or 0) + 1
+      else
+        b[w.day] = type(b[w.day]) == "table" and b[w.day] or {}
+        spread(b[w.day], id, n, 4)
+      end
+    end
+  end
+  changes = changes + 1
+end
+ns.CloseBossWatch = K.close
+
+-- ENCOUNTER_END: (encounterID, encounterName, difficultyID, groupSize, success)
+function K.encounterEnd(enc, name, _, _, success)
+  enc, success = num(enc), num(success)
+  if paused or not enc or enc <= 0 or success ~= 1 then return end
+  local map = instanceMap()
+  if not map then return end
+  K.close()
+  local now = GetTime()
+  local w = { enc = enc, map = map, npc = K.npc(name), ends = now + K.WINDOW, c = {}, cc = {},
+    quest = (watch and now <= watch.ends) or false, day = K.day(enc) }
+  K.watch = w
+  for _, e in ipairs(K.early) do
+    if now - e.at <= K.BEFORE then K.gain(e.kind, e.id, e.n, now) end
+  end
+  K.early = {}
+  C_Timer.After(K.WINDOW + 0.1, G.wrap("timer:boss", function() if K.watch == w then K.close() end end))
 end
 
 local function closeWatch()
@@ -1597,6 +1753,7 @@ ns.CloseRewardWatch = closeWatch
 local function watchTurnIn(qid)
   closeWatch()
   local now = GetTime()
+  if K.watch and now <= K.watch.ends then K.watch.quest = true end  -- its Reals may be the quest's
   local w = { q = qid, ends = now + GOT_WINDOW, c = {}, cc = {}, i = {} }
   for _, e in ipairs(early) do
     if now - e.at <= GOT_BEFORE then addGain(w, e.kind, e.id, e.n) end
@@ -2093,6 +2250,7 @@ local function beforeSave()
   if not db then return end
   G.run("save:seen", noteSeen)
   G.run("save:handin", ns.CloseRewardWatch)
+  G.run("save:boss", ns.CloseBossWatch, true)
   if pendingLoot then
     local p = pendingLoot
     pendingLoot = nil
@@ -2159,6 +2317,7 @@ local handlers = {
     lootOpen, gossipNpc, mailOpen, tradeOpen, questOpen, lastUsed, lastAccepted = false, nil, false, false, nil, nil, nil
     B.lastLocked, B.castItem, B.deSnap, B.openedLater, B.lastGone, B.lastUnexplained = nil, nil, nil, nil, nil, nil
     T.open = false
+    G.run("world:boss", ns.CloseBossWatch, true)
     ns.PlaceChanged()
     C_Timer.After(5, G.wrap("timer:questlog", function() Z.here(); sweepQuestLog() end))
   end,
@@ -2252,6 +2411,7 @@ local handlers = {
   CURRENCY_DISPLAY_UPDATE = currencyUpdate,
   CHAT_MSG_LOOT = lootLine,
   CHAT_MSG_CURRENCY = currencyLine,
+  ENCOUNTER_END = K.encounterEnd,
 }
 for event in pairs(handlers) do
   if not pcall(f.RegisterEvent, f, event) then noEvent[#noEvent + 1] = event end

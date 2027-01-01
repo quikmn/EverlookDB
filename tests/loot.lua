@@ -402,6 +402,16 @@ step("Undermine Reals: what they buy, in a dungeon's Loot tab and on the vendor 
 	check(lo and hi and lo > 0 and hi >= lo, "Upper Blackrock Spire pays Reals")
 	check(L.RealsFor(dm) == nil, "the Deadmines pay none")
 	check(L.RunsFor(40, 7) == "about 6 runs" and L.RunsFor(5, 7) == "about 1 run" and L.RunsFor(0, 7) == nil, "runs")
+	-- the run in words: "about" and how many bosses players saw, until every boss is seen
+	local R0 = D.reals
+	D.reals = { dungeons = { { 1, 8, 8, 6, 8 }, { 2, 8, 9, 0, 8 }, { 3, 5, 5, 3, 3 } }, bosses = { [77] = { 1, 1, 14, 5 } } }
+	check(L.RealsRunText({ id = 1 }) == "about 8 Reals a run, 6 of 8 bosses seen", "run text: " .. tostring(L.RealsRunText({ id = 1 })))
+	check(L.RealsRunText({ id = 2 }) == "about 8 to 9 Reals a run, no boss seen by players yet", "none seen")
+	local t3, all3 = L.RealsRunText({ id = 3 })
+	check(t3 == "5 Reals a run, every boss seen by players" and all3, "all seen: " .. tostring(t3))
+	local a, z, k, pl = L.RealsBoss(77)
+	check(a == 1 and z == 1 and k == 14 and pl == 5 and L.RealsBoss(78) == nil, "a verified boss")
+	D.reals = R0
 	local was = C_CurrencyInfo
 	C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 3469 then return { quantity = 60, maxQuantity = 165 } end end }
 	check(L.RealsHave() == 60, "how many you have, from the game")
@@ -423,7 +433,7 @@ step("Undermine Reals: what they buy, in a dungeon's Loot tab and on the vendor 
 		if (r.num:GetText() or ""):find("^about %d+ runs?$") then runs = runs + 1 end
 	end
 	local all = table.concat(texts, "\n")
-	check(all:find("This dungeon pays | about " .. lo .. " to " .. hi .. " Reals a run, once a day", 1, true), "what a run pays:\n" .. all)
+	check(all:find("This dungeon pays | " .. L.RealsRunText(ubrs), 1, true) and L.RealsRunText(ubrs):find("a run, ", 1, true), "what a run pays:\n" .. all)
 	check(all:find("You have | 60 Reals (you can hold 165)", 1, true), "what you have")
 	check(all:find("Not verified", 1, true), "the earn rule says it is not verified")
 	check(all:find("Pix Xizzix, Undermine Trader", 1, true), "the vendor")

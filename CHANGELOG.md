@@ -1,5 +1,10 @@
 # EverlookDB
 
+## v0.21.0 (2027-01-02)
+- EverlookDB now notes what each dungeon boss kill gives in Tarnished Undermine Reals: the Reals that come in the seconds after the kill, or none. It tells your first kill of a boss since the daily reset from a later kill the same day, leaves out kills while you are at the 165 cap, and counts Reals from a quest you hand in at the same moment as the quest's, not the boss's. It keeps only the boss, the dungeon and the amounts. Which bosses your character killed today stays on your computer and is never shared.
+- Undermine Reals in a dungeon's Loot tab now says how many of its bosses our players have confirmed ("about 9 to 10 Reals a run, 3 of 8 bosses seen") and lists each confirmed boss with what its first kill of the day gave and how often that was seen. A boss counts as confirmed when at least 2 players saw the same amount; the others still use the player guide's rule and say not verified.
+- Telling a first kill of the day from a later one starts after your next game restart and the daily reset after it. Until then those kills are noted as "not known" and only count when they gave Reals.
+
 ## v0.20.0 (2027-01-02)
 - Dungeons that pay Tarnished Undermine Reals (level 50 and up) have one more entry in the Loot tab, under the bosses: Undermine Reals. It shows about how many Reals a run pays, how many you have, and everything Pix Xizzix in Booty Bay (Stranglethorn Vale 28.5, 75.8) sells for them, with the price in Reals, about how many runs of that dungeon it takes, and "Buy now" when you have enough. The Map button puts Pix on your world map. My class, armor and slot work here too.
 - The list at the left has an Undermine Real vendor page: all 36 items, the ones for your class first, the dungeons that pay the most, and Pix Xizzix's quests that give or take Reals.

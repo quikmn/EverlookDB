@@ -251,6 +251,18 @@ local function checkDead(unit)
   remember(recent.k, t.id)
 end
 
+-- For EverlookDB.lua's boss kills: the creature id last seen under that name, and the creatures that died in the
+-- last `secs` seconds, newest first (ids only, from memory)
+function ns.CreatureByName(name) return type(name) == "string" and nameIds[name] or nil end
+function ns.RecentDeaths(secs)
+  local out, now = {}, GetTime()
+  for i = #recent.k, 1, -1 do
+    local e = recent.k[i]
+    if now - e.at <= secs then out[#out + 1] = e.id end
+  end
+  return out
+end
+
 -- "Boar dies, you gain 85 experience.": the creature by its name, when it was seen
 local XP_LINE, XP_RESTED
 local function xpLine(text)

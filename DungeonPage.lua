@@ -692,10 +692,10 @@ local function drawBosses(inst)
     add("Undermine Reals", "reals", #Loot.RealRows())
     local r = L.rows[L.used]
     r.onEnter = function(self)
-      local lo, hi = Loot.RealsFor(inst)
+      local text, all = Loot.RealsRunText(inst)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:AddLine("Undermine Reals", 1, 1, 1)
-      GameTooltip:AddLine(("This dungeon pays about %d to %d Tarnished Undermine Reals a run (not verified). What they buy: %d items."):format(lo, hi, #Loot.RealRows()), 1, 0.82, 0, true)
+      GameTooltip:AddLine(("This dungeon pays %s%s. What they buy: %d items."):format(text, all and "" or " (the rest not verified)", #Loot.RealRows()), 1, 0.82, 0, true)
       GameTooltip:Show()
     end
   end
@@ -967,9 +967,18 @@ local function realsVerdict(L, rows, use, have, inst, lo, w)
   return r
 end
 
-local function earnNote(L, w)
+-- inst: the bosses players haven't verified there; nil (the vendor page): in general
+local function earnNote(L, w, inst)
   local R = Loot.Reals()
-  L:Text("Not verified: a player guide says " .. R.earn .. ". Our players haven't confirmed it yet.", w, T.muted, true)
+  local seen, bosses
+  if inst then seen, bosses = select(3, Loot.RealsFor(inst)) end
+  if inst and seen and seen >= bosses then
+    L:Text("From what our players saw: each boss's first kill of the day, at least 2 players agreeing.", w, T.muted, true)
+  elseif inst and seen and seen > 0 then
+    L:Text(("Seen by our players for %d of %d bosses. Not verified for the others: a player guide says %s."):format(seen, bosses, R.earn), w, T.muted, true)
+  else
+    L:Text("Not verified: a player guide says " .. R.earn .. ". Our players haven't confirmed it yet.", w, T.muted, true)
+  end
 end
 
 -- A dungeon's Loot tab, the entry under the bosses
@@ -980,9 +989,17 @@ function drawReals(inst)
   local w = math.max(300, (win.items.child:GetWidth() or 400) - 24)
   local rows, use = byUse(realsShown(U.Trim(win.within:GetText() or "")))
   L:Begin()
-  figure(L, "This dungeon pays", ("about %d to %d Reals a run, once a day"):format(lo, hi))
+  figure(L, "This dungeon pays", (Loot.RealsRunText(inst)))
+  -- the bosses players verified, each with what its first kill of the day gave
+  for _, b in ipairs(inst.bosses) do
+    local a, z, kills, players = Loot.RealsBoss(b[2])
+    if a then
+      local n = a == z and tostring(a) or (a .. " to " .. z)
+      figure(L, b[1], ("%s %s a kill (seen %d times by %d players)"):format(n, (a == 1 and z == 1) and "Real" or "Reals", kills, players))
+    end
+  end
   if have then figure(L, "You have", ("%d Reals (you can hold %d)"):format(have, R.cap)) end
-  earnNote(L, w)
+  earnNote(L, w, inst)
   L.y = L.y + 6
   realsVerdict(L, rows, use, have, inst, lo, w)
   L.y = L.y + 6
@@ -1019,7 +1036,7 @@ local function drawVendor()
   local pays = {}
   for _, d in ipairs(R.dungeons) do
     local inst = findInstance(d[1])
-    if inst then pays[#pays + 1] = { inst = inst, lo = d[2], hi = d[3] } end
+    if inst then pays[#pays + 1] = { inst = inst, lo = d[2], hi = d[3], all = (d[4] or 0) >= (d[5] or 1) } end
   end
   table.sort(pays, function(a, b) if a.hi ~= b.hi then return a.hi > b.hi end return a.inst.name < b.inst.name end)
   L:Heading("Dungeons that pay the most")
@@ -1034,12 +1051,14 @@ local function drawVendor()
     r.num:SetText(levels(p.inst))
     r.right:SetPoint("RIGHT", -10, 0)
     r.right:SetWidth(136)
-    r.right:SetText(("about %d-%d Reals a run"):format(p.lo, p.hi))
+    local n = p.lo == p.hi and tostring(p.lo) or (p.lo .. "-" .. p.hi)
+    r.right:SetText(((p.all and "" or "about ") .. "%s Reals a run"):format(n))
     r.right:SetTextColor(rgba(T.text))
     r.onEnter = function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:AddLine(p.inst.name, 1, 1, 1)
-      GameTooltip:AddLine(("About %d to %d Reals a run, once a day (not verified)."):format(p.lo, p.hi), 1, 0.82, 0)
+      local text, all = Loot.RealsRunText(p.inst)
+      GameTooltip:AddLine(text:sub(1, 1):upper() .. text:sub(2) .. (all and "." or " (the rest not verified)."), 1, 0.82, 0, true)
       GameTooltip:AddLine("Click: what its Reals buy, in its Loot tab.", 0.6, 0.62, 0.68)
       GameTooltip:Show()
     end

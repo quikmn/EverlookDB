@@ -454,7 +454,7 @@ ns.LootData = {
         { "Skul", 10393, "12843:10000:e 13394:10000:f 13395:3333:e 13396:3333:e" },
         { "Stonespine", 10809, "12843:6000:f 13954:6000:f 13399:4000:f 13397:3333:e" },
       },
-      trash = "12843:10000:e:14684 23125:3333:e:14684 13359:6667:p:2:3:10812 12735:2405:p:19:79:10417 18717:2632:p:5:19:10812 13360:2105:p:4:19:10812 18718:2105:p:4:19:10812 12811:800:e:11043 16052:464:e:10426 12808:402:e:10385 18658:380:e:10426 16697:341:e:10423 16714:337:e:10426 16685:304:e:10425 16736:301:e:10414 14498:1667:p:1:6:10398 14508:1667:p:1:6:10399 13369:1053:p:2:19:10812 16725:1053:p:2:19:10812 18720:1053:p:2:19:10812 16723:285:e:10408 16681:255:e:10407 16671:243:e:10412 14495:213:e:10384 16702:109:e:10400 15777:99:e:10425 16248:351:p:2:57:10398 12103:526:p:1:19:10812 13348:526:p:1:19:10812 13358:526:p:1:19:10812 13520:526:p:1:19:10812 14512:526:p:1:19:10812 272025:526:p:1:19:10812 15768:268:p:3:112:10406 249524:268:p:3:112:10399 15755:370:p:1:27:10426 15757:370:p:1:27:10464 264230:370:p:1:27:10426 16249:286:p:1:35:10422 16710:118:p:2:169:10405 811:175:p:1:57:10405 254140:127:p:1:79:10417 14491:59:p:1:169:10405 16051:59:p:1:169:10405 252937:0:a:10425",
+      trash = "12843:10000:e:14684 23125:3333:e:14684 13359:6667:p:2:3:10812 12735:2405:p:19:79:10417 18717:2500:p:5:20:10812 13360:2000:p:4:20:10812 18718:2000:p:4:20:10812 12811:800:e:11043 16052:464:e:10426 12808:402:e:10385 18658:380:e:10426 16697:341:e:10423 16714:337:e:10426 16685:304:e:10425 16736:301:e:10414 14498:1667:p:1:6:10398 14508:1667:p:1:6:10399 16723:285:e:10408 12103:1000:p:2:20:10812 13348:1000:p:2:20:10812 13369:1000:p:2:20:10812 16725:1000:p:2:20:10812 18720:1000:p:2:20:10812 16681:255:e:10407 16671:243:e:10412 14495:213:e:10384 16702:109:e:10400 15777:99:e:10425 16248:351:p:2:57:10398 15768:268:p:3:112:10406 249524:268:p:3:112:10399 13358:500:p:1:20:10812 13520:500:p:1:20:10812 14512:500:p:1:20:10812 272025:500:p:1:20:10812 15757:370:p:1:27:10464 15755:357:p:1:28:10426 264230:357:p:1:28:10426 16249:286:p:1:35:10422 16710:118:p:2:169:10405 811:175:p:1:57:10405 254140:127:p:1:79:10417 14491:59:p:1:169:10405 16051:59:p:1:169:10405 252937:0:a:10425",
       names = { [10384] = "Spectral Citizen", [10385] = "Ghostly Citizen", [10398] = "Thuzadin Shadowcaster", [10399] = "Thuzadin Acolyte", [10400] = "Thuzadin Necromancer", [10405] = "Plague Ghoul", [10406] = "Ghoul Ravener", [10407] = "Fleshflayer Ghoul", [10408] = "Rockwing Gargoyle", [10412] = "Crypt Crawler", [10414] = "Patchwork Horror", [10417] = "Venom Belcher", [10422] = "Crimson Sorcerer", [10423] = "Crimson Priest", [10425] = "Crimson Battle Mage", [10426] = "Crimson Inquisitor", [10464] = "Wailing Banshee", [10812] = "Grand Crusader Dathrohan", [11043] = "Crimson Monk", [14684] = "Balzaphon" },
     },
     { id = 3001, map = 3001, name = "The Shaper's Terrace", kind = "d", min = 58, max = 58, players = 0, forever = 1,
@@ -2516,7 +2516,9 @@ ns.LootData = {
   -- reals: Tarnished Undermine Real (tools/currency_addon_data.py). vendors[i].sells = { item, cost in Reals, gold in copper,
   --   source (c: our Collector's players saw it, g: EG Link's, e: estimate, nobody saw this item's price yet), players who saw it };
   --   quests = { id, title, goal, Reals given, hand-ins that gave that, hand-ins watched, takes a Real (1), gold in copper };
-  --   dungeons = { instance id, about this many Reals a day at least, at most } (earn: a guide's rule, not verified)
+  --   dungeons = { instance id, Reals a run at least, at most, bosses verified by players, bosses }: verified bosses
+  --   count what players saw, the others the guide's rule (earn, not verified); bosses = { [npc] = { Reals a kill at
+  --   least, at most, kills seen, players } } only the verified ones (at least 2 players saw the same amount)
   reals = {
     id = 3469, name = "Tarnished Undermine Real", icon = 133799, cap = 165, earn = "1 Real per boss, 2 to 3 from the last boss, once a day, in dungeons for level 50 and up",
     vendors = {
@@ -2529,6 +2531,7 @@ ns.LootData = {
         },
       },
     },
-    dungeons = { { 810, 9, 10 }, { 811, 20, 21 }, { 813, 8, 9 }, { 2974, 8, 9 }, { 812, 12, 13 }, { 815, 10, 11 }, { 814, 9, 10 }, { 797, 14, 15 }, { 816, 20, 21 }, { 1603, 20, 21 }, { 3001, 12, 13 }, { 837, 7, 8 } },
+    dungeons = { { 810, 9, 10, 0, 8 }, { 811, 20, 21, 0, 19 }, { 813, 8, 9, 0, 7 }, { 2974, 8, 9, 0, 7 }, { 812, 12, 13, 0, 11 }, { 815, 10, 11, 0, 9 }, { 814, 9, 10, 0, 8 }, { 797, 14, 15, 0, 13 }, { 816, 20, 21, 0, 19 }, { 1603, 20, 21, 0, 19 }, { 3001, 12, 13, 0, 11 }, { 837, 7, 8, 0, 6 } },
+    bosses = {  },
   },
 }

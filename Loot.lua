@@ -490,9 +490,30 @@ function Loot.RealRows()
   return realRows
 end
 
--- About how many Reals one run of the dungeon pays (low, high), or nil when it pays none.
+-- How many Reals one run of the dungeon pays (low, high), or nil when it pays none; then how many of its bosses
+-- players verified (their amounts count what players saw; the others the guide's rule) and how many bosses it has.
 function Loot.RealsFor(inst)
-  for _, d in ipairs(D.reals and D.reals.dungeons or {}) do if d[1] == inst.id then return d[2], d[3] end end
+  for _, d in ipairs(D.reals and D.reals.dungeons or {}) do
+    if d[1] == inst.id then return d[2], d[3], d[4] or 0, d[5] or #(inst.bosses or {}) end
+  end
+end
+
+-- What one boss gives a kill, as players saw it (verified: 2 or more agree): low, high, kills seen, players; nil else.
+function Loot.RealsBoss(npc)
+  local b = D.reals and D.reals.bosses and D.reals.bosses[npc]
+  if b then return b[1], b[2], b[3], b[4] end
+end
+
+-- The run in words: "8 Reals a run, 6 of 8 bosses seen", "about 9 to 10 Reals a run, no boss seen yet";
+-- "about" unless every boss was seen by players.
+function Loot.RealsRunText(inst)
+  local lo, hi, seen, bosses = Loot.RealsFor(inst)
+  if not lo then return nil end
+  local all = seen >= bosses and bosses > 0
+  local n = lo == hi and (lo .. " Reals") or (lo .. " to " .. hi .. " Reals")
+  local which = all and "every boss seen by players" or seen == 0 and "no boss seen by players yet"
+    or (seen .. " of " .. bosses .. " bosses seen")
+  return (all and "" or "about ") .. n .. " a run, " .. which, all
 end
 
 -- How many you have, from the game; nil when it doesn't say.

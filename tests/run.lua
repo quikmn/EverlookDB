@@ -1723,6 +1723,13 @@ do
 		hasText = hasText, ns = ns }, { __index = _G, __newindex = function(_, k, v) _G[k] = v end }))
 	chunk()
 end
+-- Boss kills and their Reals (tests/boss.lua)
+do
+	local chunk = assert(loadfile(ROOT .. "/tests/boss.lua"))
+	setfenv(chunk, setmetatable({ step = step, check = check, stub = stub, unstubAll = unstubAll, runTimers = runTimers,
+		hasText = hasText, ns = ns }, { __index = _G, __newindex = function(_, k, v) _G[k] = v end }))
+	chunk()
+end
 
 step("last saved: every logout or reload, not only Save now", function()
 	EverlookDBSettings.lastSave = os.time() - 10 * 86400
