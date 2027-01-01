@@ -380,3 +380,81 @@ step("quest rewards: every dungeon's rewards name items in the data and quests i
 	end
 	check(insts >= 20 and n > 400, n .. " rewards in " .. insts .. " dungeons")
 end)
+
+step("Undermine Reals: what they buy, in a dungeon's Loot tab and on the vendor page; unverified numbers say so", function()
+	local R = L.Reals()
+	check(R and R.id == 3469 and R.cap == 165, "no Tarnished Undermine Real data")
+	local rows = L.RealRows()
+	check(#rows >= 30, "only " .. #rows .. " items for Reals")
+	local waist
+	for i, r in ipairs(rows) do
+		check(L.Item(r.id) and r.n > 0 and r.vendor and r.vendor.map > 0, "row " .. tostring(r.id))
+		check(i == 1 or rows[i - 1].n <= r.n, "cheapest first")
+		if r.id == 272403 then waist = r end
+	end
+	check(waist and waist.n == 100 and waist.gold == 0, "Valiant's Waistguard: 100 Reals, no gold")
+	check(R.vendors[1].name == "Pix Xizzix" and R.vendors[1].sub == "Booty Bay", "the vendor and its town")
+	local ubrs, dm
+	for _, inst in ipairs(D.instances) do
+		if inst.name == "Upper Blackrock Spire" then ubrs = inst elseif inst.name == "Deadmines" then dm = inst end
+	end
+	local lo, hi = L.RealsFor(ubrs)
+	check(lo and hi and lo > 0 and hi >= lo, "Upper Blackrock Spire pays Reals")
+	check(L.RealsFor(dm) == nil, "the Deadmines pay none")
+	check(L.RunsFor(40, 7) == "about 6 runs" and L.RunsFor(5, 7) == "about 1 run" and L.RunsFor(0, 7) == nil, "runs")
+	local was = C_CurrencyInfo
+	C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 3469 then return { quantity = 60, maxQuantity = 165 } end end }
+	check(L.RealsHave() == 60, "how many you have, from the game")
+	-- the dungeon's Loot tab: the entry under the bosses
+	SlashCmdList.EVERLOOKDB("loot")
+	local w, s = EverlookDBLootWindow, EverlookDBSettings.loot
+	s.instance, s.boss, s.tab, s.mine, s.slot, s.armor = ubrs.id, 0, "loot", nil, nil, nil
+	L.Refresh()
+	local entry
+	for i = 1, w.bosses.used do if w.bosses.rows[i].text:GetText() == "Undermine Reals" then entry = w.bosses.rows[i] end end
+	check(entry and tonumber(entry.right:GetText()) == #rows, "an Undermine Reals entry with its count")
+	entry:GetScript("OnClick")(entry, "LeftButton")
+	check(s.boss == "reals", "it is chosen")
+	local texts, buyNow, runs = {}, 0, 0
+	for i = 1, w.items.used do
+		local r = w.items.rows[i]
+		texts[#texts + 1] = (r.text:GetText() or "") .. " | " .. (r.right:GetText() or "") .. " | " .. (r.num:GetText() or "")
+		if r.num:GetText() == "Buy now" then buyNow = buyNow + 1 end
+		if (r.num:GetText() or ""):find("^about %d+ runs?$") then runs = runs + 1 end
+	end
+	local all = table.concat(texts, "\n")
+	check(all:find("This dungeon pays | about " .. lo .. " to " .. hi .. " Reals a run, once a day", 1, true), "what a run pays:\n" .. all)
+	check(all:find("You have | 60 Reals (you can hold 165)", 1, true), "what you have")
+	check(all:find("Not verified", 1, true), "the earn rule says it is not verified")
+	check(all:find("Pix Xizzix, Undermine Trader", 1, true), "the vendor")
+	check(all:find("You can buy %d+ of these for your class now%.") or all:find("Cheapest for your class: .-, %d+ Reals: about %d+ runs? here%."), "the verdict:\n" .. all)
+	check(buyNow > 0 and runs > 0, "Buy now and runs: " .. buyNow .. ", " .. runs)
+	check(w.say:GetText() == #rows .. " items", "count: " .. tostring(w.say:GetText()))
+	for i = 1, w.items.used do
+		local r = w.items.rows[i]
+		if r.map and r.map:IsShown() then check(r.map.spot[2] == 1434 and r.map.spot[3] > 0, "the Map button's spot") end
+	end
+	-- the filters narrow it: plate only
+	s.armor = 4
+	L.Refresh()
+	check(w.say:GetText():find("^%d+ of " .. #rows .. " items$"), "armor filter: " .. tostring(w.say:GetText()))
+	s.armor = nil
+	-- the vendor page, from the list on the left
+	local row
+	for i = 1, w.instances.used do if w.instances.rows[i].text:GetText() == "Undermine Real vendor" then row = w.instances.rows[i] end end
+	check(row, "no Undermine Real vendor in the list")
+	row:GetScript("OnClick")(row, "LeftButton")
+	check(w.vendor:IsShown() and not w.page:IsShown(), "the vendor page shows")
+	local heads = {}
+	for i = 1, w.vendorList.used do heads[#heads + 1] = w.vendorList.rows[i].text:GetText() or "" end
+	local v = table.concat(heads, "\n")
+	for _, want in ipairs({ "For your class", "Dungeons that pay the most", "Upper Blackrock Spire", "Pix Xizzix's quests" }) do
+		check(v:find(want, 1, true), "vendor page without " .. want .. ":\n" .. v)
+	end
+	local m = EverlookDBMainWindow
+	m:GetScript("OnKeyDown")(m, "ESCAPE")
+	check(m:IsShown() and w.page:IsShown() and not w.vendor:IsShown(), "Esc goes back to the dungeon")
+	C_CurrencyInfo = was
+	check(#MOCK.errors == 0, table.concat(MOCK.errors, "\n"))
+	EverlookDBMainWindow:Hide()
+end)

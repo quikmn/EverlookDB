@@ -1,5 +1,11 @@
 # EverlookDB
 
+## v0.20.0 (2027-01-02)
+- Dungeons that pay Tarnished Undermine Reals (level 50 and up) have one more entry in the Loot tab, under the bosses: Undermine Reals. It shows about how many Reals a run pays, how many you have, and everything Pix Xizzix in Booty Bay (Stranglethorn Vale 28.5, 75.8) sells for them, with the price in Reals, about how many runs of that dungeon it takes, and "Buy now" when you have enough. The Map button puts Pix on your world map. My class, armor and slot work here too.
+- The list at the left has an Undermine Real vendor page: all 36 items, the ones for your class first, the dungeons that pay the most, and Pix Xizzix's quests that give or take Reals.
+- How many Reals a dungeon pays comes from a player guide (1 per boss, 2 to 3 from the last boss, once a day). Our players haven't confirmed it yet, so the page says "about" and "not verified". Prices are what our players saw at the vendor; nine class belts nobody has seen yet show ~100, the price of the other belts.
+- The loot lists are up to date with what players looted since 8 December.
+
 ## v0.19.2 (2027-01-01)
 - Where an item drops is now part of the EverlookDB block on the item tooltip instead of a loose line under the game's lines (and under a bag addon's): "Drops from Grubbis, Gnomeregan  4%". Without Shift the best place shows; with Shift up to 3 places under "Comes from". This needs one of the EverlookDB addons that carry the shared tooltip layout (Auctions, Crafting, Inventory and others); without one the lines are as before.
 

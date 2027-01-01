@@ -2,8 +2,10 @@
 -- (the ones for your level first), on the right the dungeon with its tabs:
 --   Quests  what to do for its quests, step by step: before you go, in the dungeon, after the run (DungeonRoute.lua), with
 --           the chosen quest's goal, rewards and chain beside it
---   Loot    what each boss, the trash and the quests give, with the filters (Loot.lua)
+--   Loot    what each boss, the trash and the quests give, and what the Undermine Reals it pays buy, with the filters
+--           (Loot.lua)
 --   Map     the inside of the dungeon (DungeonMap.lua)
+-- The list on the left also opens the Undermine Real vendor page (everything sold for the dungeon currency).
 -- The search on the left finds a dungeon (sfk, 30, raid); words that aren't a dungeon show matching loot from all of them.
 -- Saved: the dungeon, tab, boss and filters you were on (EverlookDBSettings.loot).
 local ADDON, ns = ...
@@ -132,7 +134,9 @@ local function List(parent)
       f:SetWidth(0)
       f:SetWordWrap(false)
       f:SetTextColor(rgba(k == "text" and T.text or T.muted))
+      f:SetAlpha(1)
     end
+    r.num:SetJustifyH("CENTER")
     U.SetFont(r.text, T.font)
     r:EnableMouse(true)
     r:Show()
@@ -684,6 +688,17 @@ local function drawBosses(inst)
   for i, b in ipairs(inst.bosses) do add(b[1], i, #Loot.BossRows(inst, b), needed[i]) end
   if trash > 0 then add("Trash mobs", -1, trash) end
   if gifts > 0 then add("Quest rewards", "rewards", gifts) end
+  if Loot.RealsFor(inst) and #Loot.RealRows() > 0 then
+    add("Undermine Reals", "reals", #Loot.RealRows())
+    local r = L.rows[L.used]
+    r.onEnter = function(self)
+      local lo, hi = Loot.RealsFor(inst)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine("Undermine Reals", 1, 1, 1)
+      GameTooltip:AddLine(("This dungeon pays about %d to %d Tarnished Undermine Reals a run (not verified). What they buy: %d items."):format(lo, hi, #Loot.RealRows()), 1, 0.82, 0, true)
+      GameTooltip:Show()
+    end
+  end
   L:End()
 end
 
@@ -713,7 +728,12 @@ local function openQuest(id)
   refresh()
 end
 
+local drawReals
 local function drawLoot(inst)
+  if S().boss == "reals" then
+    if Loot.RealsFor(inst) then return drawReals(inst) end
+    S().boss = 0
+  end
   local L, s, f = win.items, S(), filters()
   local text = U.Trim(win.within:GetText() or "")
   local hits
@@ -765,6 +785,302 @@ local function drawFound(text)
 end
 
 ------------------------------------------------------------------------
+-- Tarnished Undermine Real: what it buys, in a dungeon's Loot tab (the entry under the bosses) and on the Undermine Real
+-- vendor page. How many Reals a dungeon pays is a player guide's rule that our players haven't confirmed: it always
+-- says so.
+------------------------------------------------------------------------
+local REALS_W, RUNS_W = 64, 84
+
+local function realIcon(size)
+  local R = Loot.Reals()
+  return ("|T%d:%d:%d:0:0|t"):format(R and R.icon or 133799, size or 14, size or 14)
+end
+
+local function goldText(c)
+  local g, s = math.floor(c / 10000), math.floor(c / 100) % 100
+  return (g > 0 and (g .. "g ") or "") .. s .. "s"
+end
+
+-- "Booty Bay, Stranglethorn Vale 28.5, 75.8"
+local function vendorPlace(v)
+  local zone = DQ and DQ.ZoneName(v.map) or ("map " .. v.map)
+  return ("%s%s %.1f, %.1f"):format(v.sub ~= "" and (v.sub .. ", ") or "", zone, v.x, v.y)
+end
+
+-- the cost column: "[icon] 100", "~100" when nobody has seen this item's price yet
+local function realCost(r) return (r.src == "e" and "~" or "") .. r.n .. " " .. realIcon(14) end
+
+local function priceNote(r)
+  if r.src == "c" then return ("Price as %d of our players saw it at the vendor."):format(r.seen) end
+  if r.src == "g" then return "Price as EG Link's players saw it at the vendor." end
+  return "Nobody has seen this item's price yet (the vendor shows each class its own). The same kind of item costs this much."
+end
+
+-- What sorts first: gear for your class (use 1: it can wear it and the stats are its own), then other goods (2: not gear),
+-- then gear for other classes (0); the cheapest first in each
+local ORDER = { [1] = 1, [2] = 2, [0] = 3 }
+local function byUse(rows)
+  local out = {}
+  for _, r in ipairs(rows) do out[#out + 1] = r end
+  local use = {}
+  for _, r in ipairs(out) do
+    local it = Loot.Item(r.id)
+    use[r] = it.inv == 0 and 2 or (Loot.Usable(it) and Loot.Fits(it)) and 1 or 0
+  end
+  table.sort(out, function(a, b)
+    if use[a] ~= use[b] then return ORDER[use[a]] < ORDER[use[b]] end
+    if a.n ~= b.n then return a.n < b.n end
+    return a.id < b.id
+  end)
+  return out, use
+end
+
+-- the rows that pass the filters (and the words in the dungeon's loot search, if any)
+local function realsShown(words)
+  local f, out = filters(), {}
+  words = words and words ~= "" and Loot.Lower(words) or nil
+  for _, r in ipairs(Loot.RealRows()) do
+    local it = Loot.Item(r.id)
+    if Loot.Passes(it, f) and (not words or Loot.Lower(it.name):find(words, 1, true)) then out[#out + 1] = r end
+  end
+  return out
+end
+
+-- a label on the left, its figure in a right-aligned column
+local function figure(L, label, value, color)
+  local r = L:Row(24)
+  r:EnableMouse(false)
+  r.text:SetPoint("LEFT", 8, 0)
+  r.text:SetText(label)
+  r.text:SetTextColor(rgba(T.muted))
+  r.right:SetPoint("RIGHT", -10, 0)
+  r.right:SetText(value)
+  r.right:SetTextColor(rgba(color or T.text))
+  return r
+end
+
+-- the vendor: who, where, the Map button
+local function vendorRow(L, v)
+  local r = L:Row(ITEM_H + 6, 6)
+  r.card:Show()
+  r.text:SetPoint("TOPLEFT", 10, -5)
+  r.text:SetText(v.name .. (v.title ~= "" and (", " .. v.title) or ""))
+  r.sub:SetPoint("TOPLEFT", 10, -22)
+  r.sub:SetPoint("RIGHT", -64, 0)
+  r.sub:SetText(vendorPlace(v))
+  r.sub:SetTextColor(rgba(T.text))
+  mapButton(r, { v.name, v.map, v.x, v.y }, v.name)
+  r.onEnter = function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(v.name, 1, 1, 1)
+    GameTooltip:AddLine(vendorPlace(v), 1, 0.82, 0)
+    GameTooltip:AddLine(v.side == "both" and "Sells to Alliance and Horde." or v.side == "A" and "Sells to the Alliance." or "Sells to the Horde.", 0.6, 0.62, 0.68)
+    GameTooltip:Show()
+  end
+  return r
+end
+
+local function realTooltip(row, r, inst, lo, have)
+  GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+  local ok = pcall(GameTooltip.SetItemByID, GameTooltip, r.id)
+  local it = Loot.Item(r.id)
+  if not ok or GameTooltip:NumLines() == 0 then GameTooltip:AddLine(it and it.name or ("Item " .. r.id), qualityColor(it and it.q or 1)) end
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddDoubleLine("Costs", (r.src == "e" and "about " or "") .. r.n .. " Reals" .. (r.gold > 0 and (" and " .. goldText(r.gold)) or ", no gold"), 1, 0.82, 0, 1, 1, 1)
+  if have then GameTooltip:AddDoubleLine("You have", have .. " Reals", 1, 0.82, 0, 1, 1, 1) end
+  local runs = inst and have and Loot.RunsFor(r.n - have, lo)
+  if runs then GameTooltip:AddDoubleLine(inst.name, runs .. " (not verified)", 1, 0.82, 0, 1, 1, 1) end
+  GameTooltip:AddLine(r.vendor.name .. ", " .. vendorPlace(r.vendor), 0.6, 0.62, 0.68)
+  GameTooltip:AddLine(priceNote(r), 0.6, 0.62, 0.68, true)
+  if Loot.Have(r.id) then GameTooltip:AddLine("You have this one.", 0.38, 0.81, 0.53) end
+  GameTooltip:AddLine("Shift-click: link in chat.  Ctrl-click: try it on.", 0.6, 0.62, 0.68)
+  GameTooltip:Show()
+end
+
+-- One item for Reals: cost on the right; left of it what it takes: "Buy now", "about 8 runs" (a dungeon) or
+-- "58 more" (the vendor page)
+local function realRow(L, r, inst, lo, have, dim)
+  local it = Loot.Item(r.id)
+  local row = L:Row(ITEM_H)
+  row.icon:ClearAllPoints()
+  row.icon:SetSize(26, 26)
+  row.icon:SetPoint("LEFT", 8, 0)
+  row.icon:SetTexture(itemIcon(r.id))
+  row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  row.icon:SetVertexColor(1, 1, 1)
+  row.icon:Show()
+  row.right:SetPoint("RIGHT", -10, 0)
+  row.right:SetWidth(REALS_W)
+  row.right:SetText(realCost(r))
+  row.right:SetTextColor(rgba(r.src == "e" and T.muted or T.text))
+  row.num:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
+  row.num:SetWidth(RUNS_W)
+  row.num:SetJustifyH("RIGHT")
+  local can = have and have >= r.n
+  if can then
+    row.num:SetText("Buy now")
+    row.num:SetTextColor(rgba(dim and T.muted or GREEN))
+  elseif inst then
+    row.num:SetText(Loot.RunsFor(r.n - (have or 0), lo) or "")
+  elseif have then
+    row.num:SetText((r.n - have) .. " more " .. realIcon(12))
+  end
+  row.text:SetPoint("TOPLEFT", 42, -4)
+  row.text:SetPoint("RIGHT", row.num, "LEFT", -12, 0)
+  row.text:SetText(it.name)
+  row.text:SetTextColor(qualityColor(it.q))
+  if dim then row.text:SetAlpha(0.6) else row.text:SetAlpha(1) end
+  row.sub:SetPoint("TOPLEFT", 42, -19)
+  row.sub:SetPoint("RIGHT", row.num, "LEFT", -12, 0)
+  row.sub:SetText(Loot.Describe(it))
+  if Loot.Have(r.id) then
+    if UI.SetIcon(row.have, "check") then row.have:SetVertexColor(rgba(T.ok)) end
+    row.have:ClearAllPoints()
+    row.have:SetPoint("RIGHT", row.num, "LEFT", -4, 0)
+  end
+  row.onEnter = function(self) realTooltip(self, r, inst, lo, have) end
+  row.onClick = function() Loot.Click(r.id) end
+  return row
+end
+
+-- the one verdict line: how many you can buy now, else the cheapest one for your class and what it takes
+local function realsVerdict(L, rows, use, have, inst, lo, w)
+  local now, cheap = 0, nil
+  for _, r in ipairs(rows) do
+    if use[r] == 1 then
+      if have and have >= r.n then now = now + 1 elseif not cheap then cheap = r end
+    end
+  end
+  local text, color
+  if now > 0 then
+    text, color = ("You can buy %d of these for your class now."):format(now), GREEN
+  elseif cheap then
+    local need = cheap.n - (have or 0)
+    text = ("Cheapest for your class: %s, %d Reals%s."):format(Loot.Item(cheap.id).name, cheap.n,
+      inst and Loot.RunsFor(need, lo) and (": " .. Loot.RunsFor(need, lo) .. " here") or (have and (": " .. need .. " more Reals") or ""))
+    color = GOLD
+  else
+    text, color = "Nothing here for your class.", T.muted
+  end
+  local r = L:Text(text, w, color)
+  U.SetFont(r.text, T.font + 1)
+  return r
+end
+
+local function earnNote(L, w)
+  local R = Loot.Reals()
+  L:Text("Not verified: a player guide says " .. R.earn .. ". Our players haven't confirmed it yet.", w, T.muted, true)
+end
+
+-- A dungeon's Loot tab, the entry under the bosses
+function drawReals(inst)
+  local L, R = win.items, Loot.Reals()
+  local lo, hi = Loot.RealsFor(inst)
+  local have = Loot.RealsHave()
+  local w = math.max(300, (win.items.child:GetWidth() or 400) - 24)
+  local rows, use = byUse(realsShown(U.Trim(win.within:GetText() or "")))
+  L:Begin()
+  figure(L, "This dungeon pays", ("about %d to %d Reals a run, once a day"):format(lo, hi))
+  if have then figure(L, "You have", ("%d Reals (you can hold %d)"):format(have, R.cap)) end
+  earnNote(L, w)
+  L.y = L.y + 6
+  realsVerdict(L, rows, use, have, inst, lo, w)
+  L.y = L.y + 6
+  local vendors = {}
+  for _, r in ipairs(rows) do if not vendors[r.vendor] then vendors[r.vendor] = true; vendorRow(L, r.vendor) end end
+  if #rows > 0 then L:Heading("What the Reals buy") end
+  for _, r in ipairs(rows) do realRow(L, r, inst, lo, have, use[r] == 0) end
+  if #rows == 0 then L:Text("Nothing here matches.", 380) end
+  L:End()
+  local total = #Loot.RealRows()
+  win.say:SetText(#rows == total and (total .. " items") or (#rows .. " of " .. total .. " items"))
+end
+
+-- The Undermine Real vendor page: everything it sells, your class's first, and the dungeons that pay the most
+local function drawVendor()
+  local L, R = win.vendorList, Loot.Reals()
+  local have = Loot.RealsHave()
+  local w = math.max(300, (L.child:GetWidth() or 500) - 24)
+  local rows, use = byUse(realsShown())
+  local total = #Loot.RealRows()
+  win.vendorCount:SetText(#rows == total and (total .. " items") or (#rows .. " of " .. total .. " items"))
+  L:Begin()
+  for _, v in ipairs(R.vendors) do vendorRow(L, v) end
+  if have then figure(L, "You have", ("%d Reals (you can hold %d)"):format(have, R.cap)) end
+  realsVerdict(L, rows, use, have, nil, nil, w)
+  L.y = L.y + 6
+  local heads = { [1] = "For your class", [2] = "Other goods", [0] = "For other classes" }
+  for i, r in ipairs(rows) do
+    if i == 1 or use[rows[i - 1]] ~= use[r] then L:Heading(heads[use[r]]) end
+    realRow(L, r, nil, nil, have, use[r] == 0)
+  end
+  if #rows == 0 then L:Text("Nothing here matches. The filters above may hide it.", 380) end
+  -- the dungeons that pay the most a run
+  local pays = {}
+  for _, d in ipairs(R.dungeons) do
+    local inst = findInstance(d[1])
+    if inst then pays[#pays + 1] = { inst = inst, lo = d[2], hi = d[3] } end
+  end
+  table.sort(pays, function(a, b) if a.hi ~= b.hi then return a.hi > b.hi end return a.inst.name < b.inst.name end)
+  L:Heading("Dungeons that pay the most")
+  for _, p in ipairs(pays) do
+    local r = L:Row(26)
+    r.text:SetPoint("LEFT", 10, 0)
+    r.text:SetPoint("RIGHT", -190, 0)
+    r.text:SetText(p.inst.name)
+    r.num:SetPoint("RIGHT", -150, 0)
+    r.num:SetWidth(60)
+    r.num:SetJustifyH("RIGHT")
+    r.num:SetText(levels(p.inst))
+    r.right:SetPoint("RIGHT", -10, 0)
+    r.right:SetWidth(136)
+    r.right:SetText(("about %d-%d Reals a run"):format(p.lo, p.hi))
+    r.right:SetTextColor(rgba(T.text))
+    r.onEnter = function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(p.inst.name, 1, 1, 1)
+      GameTooltip:AddLine(("About %d to %d Reals a run, once a day (not verified)."):format(p.lo, p.hi), 1, 0.82, 0)
+      GameTooltip:AddLine("Click: what its Reals buy, in its Loot tab.", 0.6, 0.62, 0.68)
+      GameTooltip:Show()
+    end
+    r.onClick = function() openDungeon(p.inst, "loot", "reals") end
+  end
+  earnNote(L, w)
+  -- the vendor's quests that give or take Reals, as players' hand-ins saw them
+  local any = false
+  for _, v in ipairs(R.vendors) do
+    for _, q in ipairs(v.quests) do
+      if not any then L:Heading(v.name .. "'s quests"); any = true end
+      local r = L:Row(ITEM_H)
+      r.text:SetPoint("TOPLEFT", 10, -4)
+      r.text:SetPoint("RIGHT", -150, 0)
+      r.text:SetText(q[2])
+      r.sub:SetPoint("TOPLEFT", 10, -19)
+      r.sub:SetPoint("RIGHT", -150, 0)
+      r.right:SetPoint("RIGHT", -10, 0)
+      r.right:SetWidth(136)
+      if q[7] == 1 then
+        r.right:SetText("takes 1 " .. realIcon(14))
+        r.sub:SetText("Gives " .. goldText(q[8]) .. " for a Real")
+      else
+        r.right:SetText(("gives %d %s"):format(q[4], realIcon(14)))
+        r.sub:SetText(("Players got %d Reals in %d of %d hand-ins"):format(q[4], q[5], q[6]))
+      end
+      r.right:SetTextColor(rgba(T.text))
+      r.onEnter = function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(q[2], 1, 1, 1)
+        GameTooltip:AddLine(q[3], 1, 0.82, 0, true)
+        GameTooltip:AddLine(self.sub:GetText(), 0.6, 0.62, 0.68)
+        GameTooltip:Show()
+      end
+    end
+  end
+  L:Text("Prices: what our players saw at the vendor, else EG Link's players. ~ marks a price nobody has seen yet.", w, T.muted, true)
+  L:End()
+end
+
+------------------------------------------------------------------------
 -- The left column, the header and the tabs
 ------------------------------------------------------------------------
 -- What the search means: the dungeons it leaves in the list, and whether it is shown as loot (words that aren't a
@@ -789,7 +1105,7 @@ function refreshList()
     r.text:SetText(shortName(inst))
     r.right:SetPoint("RIGHT", -8, 0)
     r.right:SetText(levels(inst))
-    if inst == now and not asLoot then L:Select(r) end
+    if inst == now and not asLoot and not win.asVendor then L:Select(r) end
     r.onEnter = function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:AddLine(inst.name, 1, 1, 1)
@@ -820,6 +1136,24 @@ function refreshList()
       if win.asLoot then L:Select(r) end
       r.onClick = function() win.asLoot = not win.asLoot; refresh() end
     end
+  end
+  -- the vendor for the dungeon currency (not while the search is on)
+  if not any and text == "" and Loot.Reals() and #Loot.RealRows() > 0 then
+    L:Heading("Vendor")
+    local r = L:Row(26)
+    r.text:SetPoint("LEFT", 10, 0)
+    r.text:SetPoint("RIGHT", -46, 0)
+    r.text:SetText("Undermine Real vendor")
+    r.right:SetPoint("RIGHT", -8, 0)
+    r.right:SetText(#Loot.RealRows())
+    if win.asVendor then L:Select(r) end
+    r.onEnter = function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine("Undermine Real vendor", 1, 1, 1)
+      GameTooltip:AddLine(("Everything sold for Tarnished Undermine Reals (%d items), and the dungeons that pay the most."):format(#Loot.RealRows()), 1, 0.82, 0, true)
+      GameTooltip:Show()
+    end
+    r.onClick = function() win.asVendor = true; refresh(); win.vendorList:Top() end
   end
   for _, g in ipairs(groups) do
     if #g > 1 then
@@ -901,10 +1235,13 @@ end
 -- The right side: the dungeon's tab, or the loot found.
 function refreshBody(fresh)
   local text, asLoot = searching()
+  local vendor = not asLoot and text == "" and win.asVendor and Loot.Reals() ~= nil
   win.results:SetShown(asLoot)
-  win.page:SetShown(not asLoot)
+  win.vendor:SetShown(vendor)
+  win.page:SetShown(not asLoot and not vendor)
   refreshFilters()
   if asLoot then drawFound(text) return end
+  if vendor then drawVendor() return end
   local inst = chosen()
   questPlan(inst, fresh)
   local tab = currentTab(inst)
@@ -943,7 +1280,7 @@ function openDungeon(inst, tab, boss)
   s.instance = inst.id
   if tab then s.tab = tab end
   if boss then s.boss = boss end
-  win.asLoot = nil
+  win.asLoot, win.asVendor = nil, nil
   if win.search:GetText() ~= "" then win.search:SetText("") end
   refresh(true)
   win.steps:Top(); win.items:Top(); win.bosses:Top()
@@ -1179,6 +1516,32 @@ local function build(body)
   list:SetPoint("BOTTOMRIGHT", -4, 8)
   win.found = List(list)
 
+  -- the Undermine Real vendor page, in the dungeon's place
+  local vendor = panel(win)
+  vendor:SetPoint("TOPLEFT", LEFT_W + 8, 0)
+  vendor:SetPoint("BOTTOMRIGHT", 0, 0)
+  vendor:Hide()
+  win.vendor = vendor
+  local vTitle = UI.Text(vendor, T.font + 1, T.gold)
+  vTitle:SetPoint("TOPLEFT", 14, -14)
+  vTitle:SetText("Undermine Real vendor")
+  win.vendorCount = UI.Text(vendor, T.fontSmall, T.muted)
+  win.vendorCount:SetPoint("TOPRIGHT", -14, -15)
+  local vTools = CreateFrame("Frame", nil, vendor)
+  vTools.eluiTheme = T
+  vTools:SetPoint("TOPLEFT", 14, -38)
+  vTools:SetPoint("TOPRIGHT", -12, -38)
+  vTools:SetHeight(26)
+  filterBar(vTools, 0)
+  local vHint = UI.Text(vTools, T.fontSmall, T.muted)
+  vHint:SetPoint("LEFT", 0, 0)
+  vHint:SetText("Costs in Tarnished Undermine Reals " .. realIcon(12))
+  local vList = CreateFrame("Frame", nil, vendor)
+  vList.eluiTheme = T
+  vList:SetPoint("TOPLEFT", 8, -72)
+  vList:SetPoint("BOTTOMRIGHT", -4, 8)
+  win.vendorList = List(vList)
+
   win:SetScript("OnShow", function() refresh(true) end)
   -- bags changed (the ticks), items the game just loaded (names, icons), quests accepted, finished and turned in: one
   -- redraw a moment later, not one each
@@ -1187,7 +1550,8 @@ local function build(body)
     self.redraw = true
     C_Timer.After(0.3, function() self.redraw = nil; if self:IsShown() then refreshBody() end end)
   end)
-  for _, e in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP" }) do win:RegisterEvent(e) end
+  for _, e in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP",
+    "CURRENCY_DISPLAY_UPDATE" }) do win:RegisterEvent(e) end
   -- Esc on the window: a search ends first (back to the dungeon you were on), then the box lets go; only then does the
   -- window close
   win.escape = function()
@@ -1195,6 +1559,7 @@ local function build(body)
       if box:IsVisible() and box:GetText() ~= "" then box:SetText(""); box:ClearFocus() return true end
     end
     for _, box in ipairs({ win.search, win.within }) do if box:HasFocus() then box:ClearFocus() return true end end
+    if win.asVendor then win.asVendor = nil; refresh() return true end -- the vendor page: back to the dungeon
   end
   return win
 end

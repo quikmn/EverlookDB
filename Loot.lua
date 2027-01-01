@@ -468,6 +468,79 @@ function Loot.Have(id)
 end
 
 ------------------------------------------------------------------------
+-- Tarnished Undermine Real: what it buys (LootData's reals: Quarry's tools/currency_addon_data.py)
+------------------------------------------------------------------------
+local realRows
+-- The currency ({ id, name, icon, cap, earn, vendors, dungeons }) or nil when the data has none.
+function Loot.Reals() return D.reals end
+
+-- Everything sold for it, cheapest first: { id, n (Reals), gold (copper), src ("c" our players saw it, "g" EG Link's,
+-- "e" an estimate), seen (players), vendor }, built on first use.
+function Loot.RealRows()
+  if realRows then return realRows end
+  realRows = {}
+  for _, v in ipairs(D.reals and D.reals.vendors or {}) do
+    for _, s in ipairs(v.sells) do
+      if Loot.Item(s[1]) then
+        realRows[#realRows + 1] = { id = s[1], n = s[2], gold = s[3], src = s[4], seen = s[5], vendor = v }
+      end
+    end
+  end
+  table.sort(realRows, function(a, b) if a.n ~= b.n then return a.n < b.n end return a.id < b.id end)
+  return realRows
+end
+
+-- About how many Reals one run of the dungeon pays (low, high), or nil when it pays none.
+function Loot.RealsFor(inst)
+  for _, d in ipairs(D.reals and D.reals.dungeons or {}) do if d[1] == inst.id then return d[2], d[3] end end
+end
+
+-- How many you have, from the game; nil when it doesn't say.
+function Loot.RealsHave()
+  local C, id = C_CurrencyInfo, D.reals and D.reals.id
+  if not (id and type(C) == "table") then return nil end
+  if C.GetCurrencyInfo then
+    local ok, info = pcall(C.GetCurrencyInfo, id)
+    if ok and type(info) == "table" and tonumber(info.quantity) then return tonumber(info.quantity) end
+  end
+  if C.GetCurrencyListSize and C.GetCurrencyListInfo then
+    for i = 1, math.min(tonumber(C.GetCurrencyListSize()) or 0, 200) do
+      local ok, info = pcall(C.GetCurrencyListInfo, i)
+      if ok and type(info) == "table" and (info.currencyID == id or info.name == D.reals.name) then return tonumber(info.quantity) end
+    end
+    return 0
+  end
+end
+
+-- Whether an item's stats are the ones your class looks for: more of them than of the others (stamina counts for
+-- everyone). Gear without stats fits. Hybrids look for all of them.
+local CLASS_STATS = {
+  WARRIOR = { str = 1, agi = 1, attack_power = 1, crit = 1, hit = 1, defense = 1 },
+  ROGUE = { str = 1, agi = 1, attack_power = 1, crit = 1, hit = 1 },
+  HUNTER = { agi = 1, attack_power = 1, crit = 1, hit = 1, int = 1, mp5 = 1 },
+  MAGE = { int = 1, spi = 1, spell_power = 1, crit = 1, hit = 1, mp5 = 1 },
+  WARLOCK = { int = 1, spi = 1, spell_power = 1, crit = 1, hit = 1, mp5 = 1 },
+  PRIEST = { int = 1, spi = 1, spell_power = 1, healing = 1, crit = 1, hit = 1, mp5 = 1 },
+}
+function Loot.Fits(it, file)
+  if not file then file = playerClass() end
+  local want = CLASS_STATS[file]
+  if not want then return true end
+  local yes, no = 0, 0
+  for k, v in pairs(it.stats or {}) do
+    if k ~= "sta" then if want[k] then yes = yes + v else no = no + v end end
+  end
+  return yes >= no
+end
+
+-- "about 13 runs" for what you still need (nil when you have enough), at lo Reals a run
+function Loot.RunsFor(need, lo)
+  if need <= 0 or not lo or lo <= 0 then return nil end
+  local n = math.ceil(need / lo)
+  return n == 1 and "about 1 run" or ("about " .. n .. " runs")
+end
+
+------------------------------------------------------------------------
 -- Clicks: shift links the item in chat, ctrl tries it on. Only the game's own links work in chat (the server drops
 -- self-built ones), so an item the game hasn't loaded yet is asked for and linked once it is there.
 -- The retry is adapted from OneForAll (Forever) 6.2.13, UI/DungeonHelpers.lua (GPL-3.0).
