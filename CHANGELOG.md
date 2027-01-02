@@ -1,5 +1,9 @@
 # EverlookDB
 
+## v0.22.0 (2027-01-02)
+- Undermine Reals and the dungeon loot say where a figure comes from in words, without counts: "1 Real a kill (seen by players)", "about 7 Reals a run, partly verified", "Players got 3 Reals (not verified yet)". A quest's Reals say "seen by players" once at least 2 hand-ins gave the same amount, like on everlookdb.com.
+- A drop that players saw but that has too few kills for a chance shows "seen" in the chance column instead of a count; its tooltip says "Drop chance not verified yet".
+
 ## v0.21.0 (2027-01-02)
 - EverlookDB now notes what each dungeon boss kill gives in Tarnished Undermine Reals: the Reals that come in the seconds after the kill, or none. It tells your first kill of a boss since the daily reset from a later kill the same day, leaves out kills while you are at the 165 cap, and counts Reals from a quest you hand in at the same moment as the quest's, not the boss's. It keeps only the boss, the dungeon and the amounts. Which bosses your character killed today stays on your computer and is never shared.
 - Undermine Reals in a dungeon's Loot tab now says how many of its bosses our players have confirmed ("about 9 to 10 Reals a run, 3 of 8 bosses seen") and lists each confirmed boss with what its first kill of the day gave and how often that was seen. A boss counts as confirmed when at least 2 players saw the same amount; the others still use the player guide's rule and say not verified.

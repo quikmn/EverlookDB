@@ -208,11 +208,12 @@ local function pct(ch)
   return ("%.1f%%"):format(math.max(p, 0.1))
 end
 
--- The chance column: "12%", "~12%" (an estimate), "2 of 9" (a small players' sample) or "?" (drops, how often unknown).
+-- The chance column: "12%", "~12%" (an estimate), "seen" (players saw it drop, too few kills for a chance) or "?"
+-- (drops, how often unknown).
 function Loot.ChanceText(r)
   if r.src == "q" then return r.pick and ("Pick 1 of " .. r.pick) or "Reward" end
   if r.src == "p" then
-    if (r.n or 0) < 30 then return ("%d of %d"):format(r.drops or 0, r.n or 0) end
+    if (r.n or 0) < 30 then return "seen" end
     return pct(r.chance or 0)
   elseif r.src == "e" then return r.chance and ("~" .. pct(r.chance)) or "?"
   elseif r.chance then return pct(r.chance) end
@@ -223,10 +224,8 @@ end
 function Loot.ChanceNote(r)
   if r.src == "q" then return r.pick and ("A quest reward: you pick one of " .. r.pick .. ".") or "A quest reward: you always get it." end
   if r.src == "p" then
-    local n = r.n or 0
-    local s = ("Players saw it drop %d %s in %d %s."):format(r.drops or 0, r.drops == 1 and "time" or "times", n, n == 1 and "kill" or "kills")
-    if n < 30 then s = s .. " Too few kills for a drop chance yet." end
-    return s
+    if (r.n or 0) < 30 then return "Seen by players: it drops here. Drop chance not verified yet." end
+    return "Drop chance as players saw it in WoW Forever."
   elseif r.src == "f" then return "Drop chance as ForeverDB.net's players saw it in WoW Forever."
   elseif r.src == "e" then return r.chance and "An estimate (~): not measured in WoW Forever yet." or "Drops here."
   end
@@ -504,15 +503,15 @@ function Loot.RealsBoss(npc)
   if b then return b[1], b[2], b[3], b[4] end
 end
 
--- The run in words: "8 Reals a run, 6 of 8 bosses seen", "about 9 to 10 Reals a run, no boss seen yet";
+-- The run in words: "8 Reals a run, every boss seen by players", "about 9 to 10 Reals a run, not verified yet";
 -- "about" unless every boss was seen by players.
 function Loot.RealsRunText(inst)
   local lo, hi, seen, bosses = Loot.RealsFor(inst)
   if not lo then return nil end
   local all = seen >= bosses and bosses > 0
   local n = lo == hi and (lo .. " Reals") or (lo .. " to " .. hi .. " Reals")
-  local which = all and "every boss seen by players" or seen == 0 and "no boss seen by players yet"
-    or (seen .. " of " .. bosses .. " bosses seen")
+  local which = all and "every boss seen by players" or seen == 0 and "not verified yet"
+    or "partly verified"
   return (all and "" or "about ") .. n .. " a run, " .. which, all
 end
 

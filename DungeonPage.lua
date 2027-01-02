@@ -811,7 +811,7 @@ end
 local function realCost(r) return (r.src == "e" and "~" or "") .. r.n .. " " .. realIcon(14) end
 
 local function priceNote(r)
-  if r.src == "c" then return ("Price as %d of our players saw it at the vendor."):format(r.seen) end
+  if r.src == "c" then return "Price as players saw it at the vendor." end
   if r.src == "g" then return "Price as EG Link's players saw it at the vendor." end
   return "Nobody has seen this item's price yet (the vendor shows each class its own). The same kind of item costs this much."
 end
@@ -973,11 +973,11 @@ local function earnNote(L, w, inst)
   local seen, bosses
   if inst then seen, bosses = select(3, Loot.RealsFor(inst)) end
   if inst and seen and seen >= bosses then
-    L:Text("From what our players saw: each boss's first kill of the day, at least 2 players agreeing.", w, T.muted, true)
+    L:Text("From what players saw on each boss's first kill of the day.", w, T.muted, true)
   elseif inst and seen and seen > 0 then
-    L:Text(("Seen by our players for %d of %d bosses. Not verified for the others: a player guide says %s."):format(seen, bosses, R.earn), w, T.muted, true)
+    L:Text(("Seen by players for the bosses listed above. Not verified for the others: a player guide says %s."):format(R.earn), w, T.muted, true)
   else
-    L:Text("Not verified: a player guide says " .. R.earn .. ". Our players haven't confirmed it yet.", w, T.muted, true)
+    L:Text("Not verified yet: a player guide says " .. R.earn .. ".", w, T.muted, true)
   end
 end
 
@@ -992,10 +992,10 @@ function drawReals(inst)
   figure(L, "This dungeon pays", (Loot.RealsRunText(inst)))
   -- the bosses players verified, each with what its first kill of the day gave
   for _, b in ipairs(inst.bosses) do
-    local a, z, kills, players = Loot.RealsBoss(b[2])
+    local a, z = Loot.RealsBoss(b[2])
     if a then
       local n = a == z and tostring(a) or (a .. " to " .. z)
-      figure(L, b[1], ("%s %s a kill (seen %d times by %d players)"):format(n, (a == 1 and z == 1) and "Real" or "Reals", kills, players))
+      figure(L, b[1], ("%s %s a kill (seen by players)"):format(n, (a == 1 and z == 1) and "Real" or "Reals"))
     end
   end
   if have then figure(L, "You have", ("%d Reals (you can hold %d)"):format(have, R.cap)) end
@@ -1083,7 +1083,8 @@ local function drawVendor()
         r.sub:SetText("Gives " .. goldText(q[8]) .. " for a Real")
       else
         r.right:SetText(("gives %d %s"):format(q[4], realIcon(14)))
-        r.sub:SetText(("Players got %d Reals in %d of %d hand-ins"):format(q[4], q[5], q[6]))
+        -- verified like the site's quest rewards: at least 2 hand-ins gave the same amount
+        r.sub:SetText(("Players got %d Reals (%s)"):format(q[4], (q[5] or 0) >= 2 and "seen by players" or "not verified yet"))
       end
       r.right:SetTextColor(rgba(T.text))
       r.onEnter = function(self)
@@ -1095,7 +1096,7 @@ local function drawVendor()
       end
     end
   end
-  L:Text("Prices: what our players saw at the vendor, else EG Link's players. ~ marks a price nobody has seen yet.", w, T.muted, true)
+  L:Text("Prices: what players saw at the vendor, else EG Link's players. ~ marks a price nobody has seen yet.", w, T.muted, true)
   L:End()
 end
 
