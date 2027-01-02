@@ -671,7 +671,9 @@ local function drawBosses(inst)
     r.text:SetText(label .. (quest and "  |cffffd100!|r" or ""))
     r.right:SetPoint("RIGHT", -8, 0)
     r.right:SetText(n > 0 and n or "")
-    if (s.boss or 0) == idx then L:Select(r) end
+    -- a search shows the whole dungeon's matches: "All loot" is the one chosen while it is on
+    local searching = U.Trim(win.within:GetText() or "") ~= ""
+    if (searching and 0 or s.boss or 0) == idx then L:Select(r) end
     r.onEnter = function(self)
       if not quest and not (self.text.IsTruncated and self.text:IsTruncated()) then return end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -679,7 +681,11 @@ local function drawBosses(inst)
       if quest then GameTooltip:AddLine("For your quest " .. DQ.Title(quest.id, quest.q), 1, 0.82, 0, true) end
       GameTooltip:Show()
     end
-    r.onClick = function() S().boss = idx; refreshBody(); win.items:Top() end
+    r.onClick = function()
+      S().boss = idx
+      if win.within:GetText() ~= "" then win.within:SetText("") end -- picking a boss ends the search
+      refreshBody(); win.items:Top()
+    end
   end
   local trash, gifts = #Loot.BossRows(inst), #Loot.Rewards(inst)
   local all = trash + gifts
@@ -743,8 +749,15 @@ local function drawLoot(inst)
       if e.inst == inst then hits[e.row.id .. ":" .. (e.quest or e.boss or "")] = true end
     end
   end
-  local groups = lootGroups(inst, s.boss or 0)
+  -- a search looks through the whole dungeon, not only the boss on the left; a boss whose name has the words shows
+  -- all its loot ("gloom": Old Gloomlurker)
+  local groups = lootGroups(inst, hits and 0 or s.boss or 0)
   if #groups == 0 then s.boss = 0; groups = lootGroups(inst, 0) end
+  local named = {}
+  if hits then
+    local w = Loot.Lower(text)
+    for _, b in ipairs(inst.bosses) do if Loot.Lower(b[1]):find(w, 1, true) then named[b[1]] = true end end
+  end
   L:Begin()
   local shown, total = 0, 0
   for _, g in ipairs(groups) do
@@ -752,7 +765,7 @@ local function drawLoot(inst)
     for _, e in ipairs(g[2]) do
       total = total + 1
       local it = Loot.Item(e.row.id)
-      if it and Loot.Passes(it, f) and (not hits or hits[e.row.id .. ":" .. (e.quest or e.boss or "")]) then rows[#rows + 1] = e end
+      if it and Loot.Passes(it, f) and (not hits or named[e.boss or ""] or hits[e.row.id .. ":" .. (e.quest or e.boss or "")]) then rows[#rows + 1] = e end
     end
     if #rows > 0 then L:Heading(g[1]) end
     for _, e in ipairs(rows) do itemRow(L, e, false, e.quest and function() openQuest(e.quest) end or nil) end
